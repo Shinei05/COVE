@@ -1,0 +1,239 @@
+// This is the initial Prisma schema for Cove.
+// Models will be added progressively as each backend phase is implemented.
+//
+// DATABASE_URL is mutated at runtime by src/config.ts to append:
+//   ?schema=<DB_SCHEMA>
+// This is what allows switching between 'public' (prod) and 'test' schemas
+// simply by changing DB_SCHEMA in .env.
+//
+// For Prisma CLI commands (migrate, studio), use the npm scripts in package.json
+// which load .env via dotenv-cli before invoking prisma.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Phase 1: Auth ───────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  timeZone     String   @default("UTC")
+  weekStartsOn Int      @default(1)
+  onboarded    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  calendars       CalendarSource[]
+  events          CalendarEvent[]
+  boards          Board[]
+  cards           KanbanCard[]
+  noteFolders     NoteFolder[]
+  notes           Note[]
+  bookmarkGroups  BookmarkGroup[]
+  bookmarks       Bookmark[]
+  shelves         LibraryShelf[]
+  documents       LibraryDocument[]
+}
+
+// ─── Phase 2: Calendar ───────────────────────────────────────────────────────
+
+model CalendarSource {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  color     String   @default("#2563c9")
+  visible   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events CalendarEvent[]
+
+  @@index([userId])
+}
+
+model CalendarEvent {
+  id              String   @id @default(cuid())
+  userId          String
+  calendarId      String
+  title           String
+  notes           String?
+  location        String?
+  start           String   // "yyyy-MM-dd'T'HH:mm" wall-clock in timeZone
+  end             String
+  allDay          Boolean  @default(false)
+  timeZone        String   @default("UTC")
+  recurrence      Json     // Recurrence object from calendar.ts
+  reminderMinutes Int?
+  linkedCardId    String?  // Phase 7: cross-link to KanbanCard
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  calendar CalendarSource @relation(fields: [calendarId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([calendarId])
+  @@index([start])
+}
+
+// ─── Phase 3: Kanban ─────────────────────────────────────────────────────────
+
+model Board {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  description String   @default("")
+  /// [{id, title}]
+  columns     Json     @default("[]")
+  /// [{id, name, color}]
+  labels      Json     @default("[]")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cards KanbanCard[]
+
+  @@index([userId])
+}
+
+model KanbanCard {
+  id            String   @id @default(cuid())
+  userId        String
+  boardId       String
+  columnId      String
+  title         String
+  description   String   @default("")
+  dueDate       String?  // yyyy-MM-dd
+  labelIds      Json     @default("[]") // string[]
+  completed     Boolean  @default(false)
+  position      Float    @default(0)    // ordering within a column
+  linkedEventId String?                 // soft FK to CalendarEvent.id
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([boardId])
+  @@index([columnId])
+  @@index([position])
+}
+
+// ─── Phase 4: Notes ──────────────────────────────────────────────────────────
+
+model NoteFolder {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  createdAt DateTime @default(now())
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notes Note[]
+
+  @@index([userId])
+}
+
+model Note {
+  id             String    @id @default(cuid())
+  userId         String
+  folderId       String
+  title          String    @default("Untitled note")
+  kind           String    @default("doc")      // 'doc' | 'checklist'
+  html           String    @default("")
+  /// [{id, text, done}]
+  items          Json      @default("[]")
+  locked         Boolean   @default(false)
+  /// bcrypt hash — null when note is not locked
+  passcodeHash   String?
+  pinned         Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  folder NoteFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([folderId])
+}
+
+// ─── Phase 6: Bookmarks & Library ────────────────────────────────────────────
+
+model BookmarkGroup {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  position  Float    @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookmarks Bookmark[]
+
+  @@index([userId])
+}
+
+model Bookmark {
+  id          String   @id @default(cuid())
+  userId      String
+  groupId     String
+  url         String
+  title       String
+  autoTitle   String   @default("")
+  customTitle Boolean  @default(false)
+  favicon     String   @default("")
+  note        String   @default("")
+  addedAt     String                    // ISO string — set by client
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group BookmarkGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([groupId])
+}
+
+model LibraryShelf {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  description String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents LibraryDocument[]
+
+  @@index([userId])
+}
+
+model LibraryDocument {
+  id         String   @id @default(cuid())
+  userId     String
+  shelfId    String
+  name       String
+  ext        String   @default("")
+  size       Int      @default(0)
+  uploadedAt String                    // ISO string — set by client
+  url        String   @default("")     // Phase 5: will become Supabase signed URL
+  starred    Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shelf LibraryShelf @relation(fields: [shelfId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([shelfId])
+}

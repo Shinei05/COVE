@@ -1,0 +1,104 @@
+name: CI / CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  NODE_VERSION: '20'
+
+# ─── Jobs ────────────────────────────────────────────────────────────────────
+
+jobs:
+  # ── 1. Type-check & build ──────────────────────────────────────────────────
+  build:
+    name: Build & type-check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ── Frontend ────────────────────────────────────────────────────────────
+      - name: Set up Node (frontend)
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install frontend deps
+        run: npm ci
+
+      - name: Vite build (type-check + bundle)
+        run: npx vite build
+
+      # ── Backend ─────────────────────────────────────────────────────────────
+      - name: Set up Node (server)
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install server deps
+        working-directory: server
+        run: npm ci
+
+      - name: Generate Prisma client
+        working-directory: server
+        run: npx prisma generate
+
+      - name: TypeScript check (server)
+        working-directory: server
+        run: npx tsc --noEmit
+
+  # ── 2. Migrate & deploy (main branch only) ─────────────────────────────────
+  deploy:
+    name: Migrate & deploy
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      DB_SCHEMA: ${{ secrets.DB_SCHEMA }}
+      NODE_ENV: production
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install server deps
+        working-directory: server
+        run: npm ci
+
+      - name: Generate Prisma client
+        working-directory: server
+        run: npx prisma generate
+
+      - name: Apply pending migrations
+        working-directory: server
+        run: npm run migrate:deploy
+        # migrate:deploy is safe — only applies NEW migrations, never resets data.
+
+      # ── Hosting-provider deploy hook ───────────────────────────────────────
+      # Replace the step below with your hosting provider's deploy command.
+      # Examples:
+      #   Railway: Use the Railway GitHub integration (no extra step needed).
+      #   Render:  Use the Render deploy hook URL stored as a secret.
+      #   Fly.io:  run: flyctl deploy --remote-only
+      - name: Deploy application
+        run: echo "🚀 Add your hosting provider deploy step here."
+        # Example for Render:
+        # run: curl -s "${{ secrets.RENDER_DEPLOY_HOOK }}"

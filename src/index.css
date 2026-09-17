@@ -1,0 +1,280 @@
+/* @import url() FONT IMPORTS MUST ALWAYS BE AT THE VERY TOP OF THIS FILE, ABOVE THE TAILWIND IMPORTS — DO NOT DELETE THIS COMMENT */
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap');
+
+/* CRITICAL: THE FOLLOWING TAILWIND IMPORTS MUST NEVER BE DELETED OR REORDERED — DO NOT DELETE THIS COMMENT */
+@import 'tailwindcss/base';
+@import 'tailwindcss/components';
+@import 'tailwindcss/utilities';
+
+/* END TAILWIND IMPORTS — ALL OTHER CSS MUST GO BELOW THIS LINE */
+
+/* ---------------------------------------------------------------
+   Cove themes — 3 light, 3 dark. Solid colors only.
+   --------------------------------------------------------------- */
+
+:root,
+[data-theme='harbor'] {
+  --cove-canvas: #f3f5f8;
+  --cove-surface: #ffffff;
+  --cove-surface-alt: #f8fafc;
+  --cove-sunken: #eceff4;
+  --cove-border: #e2e7ee;
+  --cove-border-strong: #cdd5e0;
+  --cove-ink: #131a24;
+  --cove-ink-muted: #5a6675;
+  --cove-ink-subtle: #8b96a5;
+  --cove-accent: #2563c9;
+  --cove-accent-hover: #1e55ad;
+  --cove-accent-ink: #ffffff;
+  --cove-accent-soft: #e6eefb;
+  --cove-danger: #c0392f;
+  --cove-danger-soft: #fbeae8;
+  --cove-warn: #a5661a;
+  --cove-warn-soft: #fbf1e3;
+  --cove-ok: #1c7a52;
+  --cove-ok-soft: #e5f4ed;
+  --cove-shadow-1: rgba(19, 26, 36, 0.06);
+  --cove-shadow-2: rgba(19, 26, 36, 0.14);
+  --cove-focus: rgba(37, 99, 201, 0.35);
+}
+[data-theme='sand'] {
+  --cove-canvas: #f7f3ed;
+  --cove-surface: #fffdfa;
+  --cove-surface-alt: #faf6f0;
+  --cove-sunken: #f0e9df;
+  --cove-border: #e7ddcf;
+  --cove-border-strong: #d3c4ae;
+  --cove-ink: #251c14;
+  --cove-ink-muted: #6b5c4c;
+  --cove-ink-subtle: #9c8b78;
+  --cove-accent: #a9502a;
+  --cove-accent-hover: #8d4021;
+  --cove-accent-ink: #fffaf5;
+  --cove-accent-soft: #f6e7dd;
+  --cove-danger: #b3352c;
+  --cove-danger-soft: #f8e6e3;
+  --cove-warn: #8f6413;
+  --cove-warn-soft: #f7eeda;
+  --cove-ok: #38663f;
+  --cove-ok-soft: #e8f0e6;
+  --cove-shadow-1: rgba(60, 42, 26, 0.07);
+  --cove-shadow-2: rgba(60, 42, 26, 0.16);
+  --cove-focus: rgba(169, 80, 42, 0.32);
+}
+[data-theme='sage'] {
+  --cove-canvas: #f1f5f2;
+  --cove-surface: #ffffff;
+  --cove-surface-alt: #f7faf8;
+  --cove-sunken: #e8efea;
+  --cove-border: #dce7e0;
+  --cove-border-strong: #c2d3c8;
+  --cove-ink: #10211a;
+  --cove-ink-muted: #4f6459;
+  --cove-ink-subtle: #7f958a;
+  --cove-accent: #22765a;
+  --cove-accent-hover: #1a5f48;
+  --cove-accent-ink: #ffffff;
+  --cove-accent-soft: #e0f0e8;
+  --cove-danger: #b23a30;
+  --cove-danger-soft: #f8e8e6;
+  --cove-warn: #8b6416;
+  --cove-warn-soft: #f6efdd;
+  --cove-ok: #1f7050;
+  --cove-ok-soft: #e2f1e9;
+  --cove-shadow-1: rgba(16, 33, 26, 0.06);
+  --cove-shadow-2: rgba(16, 33, 26, 0.15);
+  --cove-focus: rgba(34, 118, 90, 0.32);
+}
+[data-theme='midnight'] {
+  --cove-canvas: #0d1117;
+  --cove-surface: #161c25;
+  --cove-surface-alt: #1c232e;
+  --cove-sunken: #11161e;
+  --cove-border: #262f3c;
+  --cove-border-strong: #3a4553;
+  --cove-ink: #e9eef6;
+  --cove-ink-muted: #9aa6b6;
+  --cove-ink-subtle: #6e7b8c;
+  --cove-accent: #5b91f5;
+  --cove-accent-hover: #7aa6f7;
+  --cove-accent-ink: #0d1117;
+  --cove-accent-soft: #1d2a41;
+  --cove-danger: #f0736a;
+  --cove-danger-soft: #33201f;
+  --cove-warn: #e0a457;
+  --cove-warn-soft: #2f2618;
+  --cove-ok: #52bd8c;
+  --cove-ok-soft: #172a22;
+  --cove-shadow-1: rgba(0, 0, 0, 0.4);
+  --cove-shadow-2: rgba(0, 0, 0, 0.6);
+  --cove-focus: rgba(91, 145, 245, 0.4);
+}
+[data-theme='plum'] {
+  --cove-canvas: #130f1a;
+  --cove-surface: #1c1626;
+  --cove-surface-alt: #231c2f;
+  --cove-sunken: #171220;
+  --cove-border: #2f2740;
+  --cove-border-strong: #443859;
+  --cove-ink: #ece7f6;
+  --cove-ink-muted: #a99cc0;
+  --cove-ink-subtle: #7d7095;
+  --cove-accent: #a97cf5;
+  --cove-accent-hover: #bd98f8;
+  --cove-accent-ink: #130f1a;
+  --cove-accent-soft: #2a2040;
+  --cove-danger: #ef6f7d;
+  --cove-danger-soft: #331e26;
+  --cove-warn: #dda45f;
+  --cove-warn-soft: #2e2519;
+  --cove-ok: #62c199;
+  --cove-ok-soft: #1a2a25;
+  --cove-shadow-1: rgba(0, 0, 0, 0.42);
+  --cove-shadow-2: rgba(0, 0, 0, 0.62);
+  --cove-focus: rgba(169, 124, 245, 0.4);
+}
+[data-theme='deepsea'] {
+  --cove-canvas: #091416;
+  --cove-surface: #101e21;
+  --cove-surface-alt: #16272b;
+  --cove-sunken: #0c1a1c;
+  --cove-border: #1e353a;
+  --cove-border-strong: #2d4b51;
+  --cove-ink: #e2efef;
+  --cove-ink-muted: #93aaab;
+  --cove-ink-subtle: #6a8384;
+  --cove-accent: #38bfae;
+  --cove-accent-hover: #59d0c1;
+  --cove-accent-ink: #06171a;
+  --cove-accent-soft: #143034;
+  --cove-danger: #ef7a70;
+  --cove-danger-soft: #2f1e1d;
+  --cove-warn: #d9a55f;
+  --cove-warn-soft: #2b2418;
+  --cove-ok: #4fc79b;
+  --cove-ok-soft: #122b26;
+  --cove-shadow-1: rgba(0, 0, 0, 0.4);
+  --cove-shadow-2: rgba(0, 0, 0, 0.6);
+  --cove-focus: rgba(56, 191, 174, 0.4);
+}
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  width: 100%;
+  background-color: var(--cove-canvas);
+  color: var(--cove-ink);
+  font-family: 'Poppins', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+*:focus-visible {
+  outline: 2px solid var(--cove-accent);
+  outline-offset: 2px;
+}
+/* Slim scrollbars that follow the theme */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--cove-border-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: var(--cove-border-strong);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+/* Rich text editor content — keeps pasted formatting readable */
+.cove-rte {
+  color: var(--cove-ink);
+  line-height: 1.7;
+  font-size: 0.9375rem;
+}
+.cove-rte:empty::before {
+  content: attr(data-placeholder);
+  color: var(--cove-ink-subtle);
+}
+.cove-rte h1 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  margin: 1.1em 0 0.4em;
+}
+.cove-rte h2 {
+  font-size: 1.2rem;
+  font-weight: 600;
+  margin: 1em 0 0.35em;
+}
+.cove-rte h3 {
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin: 0.9em 0 0.3em;
+}
+.cove-rte p {
+  margin: 0 0 0.75em;
+}
+.cove-rte ul,
+.cove-rte ol {
+  margin: 0 0 0.85em;
+  padding-left: 1.4em;
+}
+.cove-rte ul {
+  list-style: disc;
+}
+.cove-rte ol {
+  list-style: decimal;
+}
+.cove-rte li {
+  margin: 0.2em 0;
+}
+.cove-rte a {
+  color: var(--cove-accent);
+  text-decoration: underline;
+}
+.cove-rte blockquote {
+  margin: 0 0 0.85em;
+  padding-left: 0.9em;
+  border-left: 3px solid var(--cove-border-strong);
+  color: var(--cove-ink-muted);
+}
+.cove-rte code {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  background: var(--cove-sunken);
+  border: 1px solid var(--cove-border);
+  border-radius: 5px;
+  padding: 0.1em 0.35em;
+  font-size: 0.85em;
+}
+.cove-rte hr {
+  border: 0;
+  border-top: 1px solid var(--cove-border);
+  margin: 1.2em 0;
+}
+.cove-rte img {
+  max-width: 100%;
+  border-radius: 10px;
+}
+.cove-rte table {
+  border-collapse: collapse;
+  margin-bottom: 0.85em;
+}
+.cove-rte td,
+.cove-rte th {
+  border: 1px solid var(--cove-border);
+  padding: 0.35em 0.6em;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
