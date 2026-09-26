@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, ShellIcon } from 'lucide-react';
 import { onboardingSteps } from '../data/onboarding';

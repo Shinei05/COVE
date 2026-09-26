@@ -59,34 +59,42 @@
 - npm or yarn
 - Supabase PostgreSQL instance (or local PostgreSQL)
 
-### 1. Backend Setup
+### 1. Install dependencies
 ```bash
+npm install
 cd server
 npm install
-
-# Copy example environment variables
-cp .env.example .env
-
-# Configure your DATABASE_URL, JWT_SECRET, etc. in server/.env
-# Run migrations & seed data
-npm run migrate:dev
-npm run db:push
-npx prisma db seed
-
-# Start API server (runs on http://localhost:3000)
-npm run dev
+cd ..
 ```
 
-### 2. Frontend Setup
+### 2. Configure the backend
+Copy `server/.env.example` to `server/.env` and set `DATABASE_URL`, `JWT_SECRET`, and the other required values.
+
+Run database setup explicitly when needed:
 ```bash
-# In the root project directory
-npm install
+cd server
+npm run migrate:dev
+npx prisma db seed
+cd ..
+```
 
-# Start Vite dev server (runs on http://localhost:5173)
+### 3. Start both services
+```bash
+# From the project root
 npm run dev
 ```
+
+The frontend runs on http://localhost:5173 and the API defaults to http://localhost:4000. Press Ctrl+C to stop both. To start either service alone, use `npm run dev:frontend` or `npm run dev:server` from the root; `npm run dev` still works inside `server/` for the API alone. Starting the services does not run database migrations or seed data.
 
 ---
+
+## Validation
+
+Run `npm run typecheck`, `npm test`, and `npm run build` from the project root. Workspace regression tests need no database. From `server/`, run `npm run typecheck` and `npm run test:safety`. The isolated API suite, `npm run test:integration`, requires a dedicated local test database; see [server/TESTING.md](server/TESTING.md) for setup, cleanup, and CI details.
+
+CI runs type checks, a production frontend build, and isolated API tests. The main-branch follow-up applies database migrations; application hosting deployment is not configured yet.
+
+For production setup, environment variables, release commands, and current feature limits, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## 📂 Project Structure
 

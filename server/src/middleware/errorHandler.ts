@@ -47,12 +47,13 @@ export function errorHandler(
   const code = (err as ApiError).code ?? 'INTERNAL_ERROR';
 
   if (statusCode >= 500) {
-    logger.error({ err }, err.message);
+    // Database errors can embed request fields, including protected note content.
+    logger.error({ errorType: err.name, code }, 'Request failed');
   }
 
   res.status(statusCode).json({
-    error: err.message ?? 'An unexpected error occurred.',
+    error: statusCode >= 500 ? 'An unexpected error occurred.' : err.message,
     code,
-    message: err.message ?? 'An unexpected error occurred.',
+    message: statusCode >= 500 ? 'An unexpected error occurred.' : err.message,
   });
 }

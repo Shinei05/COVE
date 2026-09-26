@@ -36,6 +36,8 @@ export interface CalendarEvent {
   recurrence: Recurrence;
   /** Minutes before the event start. null = no reminder. */
   reminderMinutes: number | null;
+  /** Optional event-specific color. null displays as the default blue. */
+  color?: string | null;
   /** Opt-in link to a kanban card. */
   linkedCardId?: string | null;
 }

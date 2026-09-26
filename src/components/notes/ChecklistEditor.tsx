@@ -1,8 +1,8 @@
-import React from 'react';
 import { CheckIcon, GripVerticalIcon, PlusIcon, XIcon } from 'lucide-react';
 import type { ChecklistItem } from '../../types/notes';
 import { uid } from '../../utils/id';
 import { cn } from '../../utils/cn';
+import { checklistMarkerIsChecked, stripChecklistMarker } from '../../utils/checklistText';
 
 export interface ChecklistEditorProps {
   items: ChecklistItem[];
@@ -10,7 +10,7 @@ export interface ChecklistEditorProps {
 }
 
 export function ChecklistEditor({ items, onChange }: ChecklistEditorProps) {
-  const done = items.filter((item) => item.done).length;
+  const done = items.filter((item) => item.done || checklistMarkerIsChecked(item.text)).length;
 
   const update = (id: string, patch: Partial<ChecklistItem>) =>
   onChange(items.map((item) => item.id === id ? { ...item, ...patch } : item));
@@ -40,8 +40,10 @@ export function ChecklistEditor({ items, onChange }: ChecklistEditorProps) {
       </div>
 
       <ul className="flex-1 overflow-y-auto px-3 py-3">
-        {items.map((item) =>
-        <li key={item.id} className="group flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-surface-alt">
+        {items.map((item) => {
+          const text = stripChecklistMarker(item.text);
+          const checked = item.done || checklistMarkerIsChecked(item.text);
+          return <li key={item.id} className="group flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-surface-alt">
             <GripVerticalIcon
             className="h-3.5 w-3.5 shrink-0 text-transparent group-hover:text-ink-subtle"
             aria-hidden="true" />
@@ -49,12 +51,12 @@ export function ChecklistEditor({ items, onChange }: ChecklistEditorProps) {
             <button
             type="button"
             role="checkbox"
-            aria-checked={item.done}
-            aria-label={item.text || 'Checklist item'}
-            onClick={() => update(item.id, { done: !item.done })}
+            aria-checked={checked}
+            aria-label={text || 'Checklist item'}
+            onClick={() => update(item.id, { text, done: !checked })}
             className={cn(
               'grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[5px] border transition-colors duration-150 ease-out',
-              item.done ?
+              checked ?
               'border-ok bg-ok text-white' :
               'border-line-strong text-transparent hover:border-accent'
             )}>
@@ -62,22 +64,22 @@ export function ChecklistEditor({ items, onChange }: ChecklistEditorProps) {
               <CheckIcon className="h-3 w-3" strokeWidth={3} />
             </button>
             <input
-            value={item.text}
+            value={text}
             placeholder="Add an item"
-            onChange={(e) => update(item.id, { text: e.target.value })}
+            onChange={(e) => update(item.id, { text: stripChecklistMarker(e.target.value), done: checked || checklistMarkerIsChecked(e.target.value) })}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
                 addItem(item.id);
               }
-              if (e.key === 'Backspace' && item.text === '' && items.length > 1) {
+              if (e.key === 'Backspace' && text === '' && items.length > 1) {
                 e.preventDefault();
                 onChange(items.filter((i) => i.id !== item.id));
               }
             }}
             className={cn(
               'min-w-0 flex-1 border-0 bg-transparent px-1 py-1 text-sm text-ink placeholder:text-ink-subtle focus:outline-none',
-              item.done && 'text-ink-subtle line-through'
+              checked && 'text-ink-subtle line-through'
             )} />
           
             <button
@@ -88,8 +90,8 @@ export function ChecklistEditor({ items, onChange }: ChecklistEditorProps) {
             
               <XIcon className="h-3.5 w-3.5" />
             </button>
-          </li>
-        )}
+          </li>;
+        })}
       </ul>
 
       <div className="border-t border-line px-3 py-2">

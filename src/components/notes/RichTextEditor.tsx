@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BoldIcon,
   ItalicIcon,
@@ -9,6 +9,7 @@ import {
   UnderlineIcon } from
 'lucide-react';
 import { cn } from '../../utils/cn';
+import { escapeHtml, sanitizeHtml } from '../../utils/sanitizeHtml';
 
 export interface RichTextEditorProps {
   /** Changes when a different note is loaded, so the DOM can be reset safely. */
@@ -44,12 +45,11 @@ export function RichTextEditor({ noteId, html, onChange }: RichTextEditorProps) 
   const [active, setActive] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    if (editor.current && editor.current.innerHTML !== html) {
-      editor.current.innerHTML = html;
+    const safe = sanitizeHtml(html);
+    if (editor.current && editor.current.innerHTML !== safe) {
+      editor.current.innerHTML = safe;
     }
-    // Only reset the DOM when a different note is opened.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [noteId]);
+  }, [noteId, html]);
 
   const syncActive = useCallback(() => {
     if (!document.queryCommandState) return;
@@ -70,7 +70,7 @@ export function RichTextEditor({ noteId, html, onChange }: RichTextEditorProps) 
     editor.current?.focus();
     fn();
     syncActive();
-    if (editor.current) onChange(editor.current.innerHTML);
+    if (editor.current) onChange(sanitizeHtml(editor.current.innerHTML));
   };
 
   return (
@@ -134,7 +134,21 @@ export function RichTextEditor({ noteId, html, onChange }: RichTextEditorProps) 
         suppressContentEditableWarning
         data-placeholder="Start writing, or paste in something you already have — formatting comes with it."
         className="cove-rte min-h-[22rem] flex-1 overflow-y-auto px-5 py-5 outline-none"
-        onInput={(e) => onChange((e.target as HTMLDivElement).innerHTML)}
+        onInput={(e) => onChange(sanitizeHtml((e.target as HTMLDivElement).innerHTML))}
+        onPaste={(e) => {
+          e.preventDefault();
+          const html = e.clipboardData.getData('text/html');
+          const safe = html ? sanitizeHtml(html) : escapeHtml(e.clipboardData.getData('text/plain')).replace(/\r?\n/g, '<br>');
+          document.execCommand('insertHTML', false, safe);
+          if (editor.current) onChange(sanitizeHtml(editor.current.innerHTML));
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          const html = e.dataTransfer.getData('text/html');
+          const safe = html ? sanitizeHtml(html) : escapeHtml(e.dataTransfer.getData('text/plain')).replace(/\r?\n/g, '<br>');
+          document.execCommand('insertHTML', false, safe);
+          if (editor.current) onChange(sanitizeHtml(editor.current.innerHTML));
+        }}
         onKeyUp={syncActive}
         onMouseUp={syncActive}
         onFocus={syncActive} />

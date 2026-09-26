@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useAsyncTask } from '../../utils/useAsyncTask';
 import { addDays, format, isToday, isTomorrow } from 'date-fns';
 import { BellIcon, CheckIcon, PlusIcon } from 'lucide-react';
 import type { CalendarSource } from '../../types/calendar';
@@ -15,8 +16,7 @@ import {
   zoneCity } from
 '../../utils/date';
 import { cn } from '../../utils/cn';
-
-const NEW_COLORS = ['#c0392f', '#a5661a', '#1c7a52', '#0f8f9e', '#2563c9', '#7a5cc4'];
+import { EVENT_COLOR_OPTIONS, eventColor } from '../../utils/eventColor';
 
 export interface CalendarRailProps {
   timeZone: string;
@@ -27,6 +27,7 @@ export function CalendarRail({ timeZone, onTimeZoneChange }: CalendarRailProps) 
   const { calendars, events, toggleCalendar, addCalendar } = useWorkspace();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
+  const task = useAsyncTask();
 
   const reminders = useMemo(() => {
     const now = new Date();
@@ -46,13 +47,15 @@ export function CalendarRail({ timeZone, onTimeZoneChange }: CalendarRailProps) 
   const submit = () => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    addCalendar(trimmed, NEW_COLORS[calendars.length % NEW_COLORS.length]);
-    setName('');
-    setAdding(false);
+    void task.run(async () => {
+      await addCalendar(trimmed, EVENT_COLOR_OPTIONS[calendars.length % EVENT_COLOR_OPTIONS.length].value);
+      setName(''); setAdding(false);
+    });
   };
 
   return (
     <div className="flex flex-col gap-4">
+      {task.error && <p role="alert" className="text-danger">{task.error}</p>}
       <Panel padded={false}>
         <div className="flex items-center justify-between px-4 pb-2 pt-4">
           <h2 className="text-[13px] font-semibold text-ink">Calendars</h2>
@@ -104,6 +107,7 @@ export function CalendarRail({ timeZone, onTimeZoneChange }: CalendarRailProps) 
             <Input
             autoFocus
             value={name}
+            disabled={task.busy}
             placeholder="Category name"
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
@@ -112,7 +116,7 @@ export function CalendarRail({ timeZone, onTimeZoneChange }: CalendarRailProps) 
             }}
             className="h-9" />
           
-            <Button size="sm" variant="primary" onClick={submit}>
+            <Button size="sm" variant="primary" onClick={submit} disabled={task.busy}>
               Add
             </Button>
           </div>
@@ -149,7 +153,6 @@ export function CalendarRail({ timeZone, onTimeZoneChange }: CalendarRailProps) 
 
         <ul className="divide-y divide-line px-4 pb-2 pt-1">
             {reminders.map((occ) => {
-            const calendar = calendars.find((c) => c.id === occ.event.calendarId);
             const day = isToday(occ.start) ?
             'Today' :
             isTomorrow(occ.start) ?
@@ -159,7 +162,7 @@ export function CalendarRail({ timeZone, onTimeZoneChange }: CalendarRailProps) 
               <li key={occ.key} className="flex gap-2.5 py-2.5">
                   <span
                   className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: calendar?.color ?? 'var(--cove-accent)' }}
+                  style={{ backgroundColor: eventColor(occ.event) }}
                   aria-hidden="true" />
                 
                   <div className="min-w-0">

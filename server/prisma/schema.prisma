@@ -42,6 +42,7 @@ model User {
   bookmarks       Bookmark[]
   shelves         LibraryShelf[]
   documents       LibraryDocument[]
+  aiConfig        UserAiConfig?
 }
 
 // ─── Phase 2: Calendar ───────────────────────────────────────────────────────
@@ -74,7 +75,8 @@ model CalendarEvent {
   timeZone        String   @default("UTC")
   recurrence      Json     // Recurrence object from calendar.ts
   reminderMinutes Int?
-  linkedCardId    String?  // Phase 7: cross-link to KanbanCard
+  color           String?
+  linkedCardId    String?  @unique // one event per linked card
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -117,7 +119,7 @@ model KanbanCard {
   labelIds      Json     @default("[]") // string[]
   completed     Boolean  @default(false)
   position      Float    @default(0)    // ordering within a column
-  linkedEventId String?                 // soft FK to CalendarEvent.id
+  linkedEventId String? @unique          // one card per linked event
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -236,4 +238,19 @@ model LibraryDocument {
 
   @@index([userId])
   @@index([shelfId])
+}
+
+// ─── Phase 9: AI Integration ─────────────────────────────────────────────────
+
+model UserAiConfig {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  enabled     Boolean  @default(false)
+  provider    String   @default("ollama")     // "ollama" for now
+  ollamaUrl   String   @default("http://localhost:11434")
+  ollamaModel String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

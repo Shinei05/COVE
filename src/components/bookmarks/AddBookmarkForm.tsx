@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { GlobeIcon, Loader2Icon, PlusIcon } from 'lucide-react';
 import type { BookmarkGroup } from '../../types/bookmarks';
 import { Panel } from '../ui/Panel';
@@ -7,17 +7,19 @@ import { Field } from '../ui/Field';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { fetchUrlMeta, hostOf, normalizeUrl } from '../../utils/url';
+import { useAsyncTask } from '../../utils/useAsyncTask';
 
 export interface AddBookmarkFormProps {
   groups: BookmarkGroup[];
   defaultGroupId: string;
-  onSave: (groupId: string, url: string, title: string, favicon: string) => void;
+  onSave: (groupId: string, url: string, title: string, favicon: string) => Promise<unknown>;
 }
 
 const LOOKS_LIKE_URL = /\.[a-z]{2,}/i;
 
 export function AddBookmarkForm({ groups, defaultGroupId, onSave }: AddBookmarkFormProps) {
   const [url, setUrl] = useState('');
+  const task = useAsyncTask();
   const [groupId, setGroupId] = useState(defaultGroupId);
   const [title, setTitle] = useState('');
   const [autoTitle, setAutoTitle] = useState('');
@@ -54,16 +56,16 @@ export function AddBookmarkForm({ groups, defaultGroupId, onSave }: AddBookmarkF
 
   const submit = () => {
     if (status !== 'ready') return;
-    onSave(groupId, normalizeUrl(url), title.trim() || autoTitle, favicon);
-    setUrl('');
-    setTitle('');
-    setAutoTitle('');
-    setFavicon('');
-    setStatus('idle');
+    void task.run(async () => {
+      await onSave(groupId, normalizeUrl(url), title.trim() || autoTitle, favicon);
+      setUrl(''); setTitle(''); setAutoTitle(''); setFavicon(''); setStatus('idle');
+    });
   };
 
   return (
     <Panel>
+      <fieldset disabled={task.busy}>
+      {task.error && <p role="alert" className="text-danger">{task.error}</p>}
       <h2 className="text-[14px] font-semibold text-ink">Save a link</h2>
       <p className="mt-0.5 text-[12.5px] text-ink-muted">
         Paste a URL — Cove reads the icon and a title straight away. Rename it to whatever you will
@@ -93,7 +95,7 @@ export function AddBookmarkForm({ groups, defaultGroupId, onSave }: AddBookmarkF
           </Select>
         </Field>
         <div className="flex items-end">
-          <Button variant="primary" onClick={submit} disabled={status !== 'ready'} className="w-full sm:w-auto">
+          <Button variant="primary" onClick={submit} disabled={task.busy || status !== 'ready'} className="w-full sm:w-auto">
             <PlusIcon className="h-4 w-4" />
             Save link
           </Button>
@@ -135,6 +137,7 @@ export function AddBookmarkForm({ groups, defaultGroupId, onSave }: AddBookmarkF
           </div>
         </div>
       }
+      </fieldset>
     </Panel>);
 
 }

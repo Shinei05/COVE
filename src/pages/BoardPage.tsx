@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeftIcon, KanbanSquareIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import type { KanbanCard } from '../types/kanban';
 import { useWorkspace } from '../contexts/WorkspaceContext';
+import { useConfirm } from '../contexts/ConfirmContext';
 import { PageHeader } from '../components/layout/PageHeader';
 import { BoardColumn } from '../components/kanban/BoardColumn';
 import { CardDialog } from '../components/kanban/CardDialog';
@@ -10,15 +11,14 @@ import { Button } from '../components/ui/Button';
 import { Menu } from '../components/ui/Menu';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PromptDialog } from '../components/ui/PromptDialog';
-import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 
 export function BoardPage() {
   const { boardId } = useParams<{boardId: string;}>();
   const navigate = useNavigate();
+  const { confirm } = useConfirm();
   const {
     boards,
     cards,
-    createCard,
     updateCard,
     moveCard,
     addColumn,
@@ -30,11 +30,10 @@ export function BoardPage() {
 
   const board = boards.find((b) => b.id === boardId);
   const [openCardId, setOpenCardId] = useState<string | null>(null);
+  const [creatingColumnId, setCreatingColumnId] = useState<string | null>(null);
   const [addingColumn, setAddingColumn] = useState(false);
   const [renamingColumn, setRenamingColumn] = useState<string | null>(null);
-  const [deletingColumn, setDeletingColumn] = useState<string | null>(null);
   const [renamingBoard, setRenamingBoard] = useState(false);
-  const [deletingBoard, setDeletingBoard] = useState(false);
 
   if (!board) {
     return (
@@ -86,7 +85,12 @@ export function BoardPage() {
             {
               label: 'Delete board',
               icon: Trash2Icon,
-              onSelect: () => setDeletingBoard(true),
+              onSelect: () => { void confirm({
+                title: 'Delete this board?',
+                message: 'Every card on the board will be removed. Linked calendar events stay, but lose their card.',
+                confirmLabel: 'Delete board',
+                onConfirm: async () => { await deleteBoard(board.id); navigate('/boards'); },
+              }); },
               destructive: true
             }]
             } />
@@ -106,10 +110,15 @@ export function BoardPage() {
             cards={boardCards.filter((c) => c.columnId === column.id)}
             onOpenCard={(card) => setOpenCardId(card.id)}
             onToggleComplete={(card) => updateCard(card.id, { completed: !card.completed })}
-            onAddCard={(title) => createCard(board.id, column.id, title)}
+            onAddCard={() => setCreatingColumnId(column.id)}
             onMoveCard={(cardId, beforeCardId) => moveCard(cardId, column.id, beforeCardId)}
             onRename={() => setRenamingColumn(column.id)}
-            onDelete={() => setDeletingColumn(column.id)} />
+            onDelete={() => { void confirm({
+              title: 'Delete this column?',
+              message: 'Cards in the column will be deleted with it.',
+              confirmLabel: 'Delete column',
+              onConfirm: () => deleteColumn(board.id, column.id),
+            }); }} />
 
           )}
 
@@ -125,10 +134,12 @@ export function BoardPage() {
       </div>
 
       <CardDialog
-        open={Boolean(openCard)}
+        open={Boolean(openCard || creatingColumnId)}
         card={openCard}
         board={board}
-        onClose={() => setOpenCardId(null)} />
+        columnId={creatingColumnId}
+        onCreated={(id) => { setCreatingColumnId(null); setOpenCardId(id); }}
+        onClose={() => { setOpenCardId(null); setCreatingColumnId(null); }} />
       
 
       <PromptDialog
@@ -147,8 +158,8 @@ export function BoardPage() {
         label="Column name"
         initialValue={columnBeingRenamed?.title ?? ''}
         onClose={() => setRenamingColumn(null)}
-        onSubmit={(name) => {
-          if (renamingColumn) renameColumn(board.id, renamingColumn, name);
+        onSubmit={async (name) => {
+          if (renamingColumn) await renameColumn(board.id, renamingColumn, name);
         }} />
       
 
@@ -163,28 +174,6 @@ export function BoardPage() {
         onSubmit={(name, description) => updateBoard(board.id, { name, description })} />
       
 
-      <ConfirmDialog
-        open={Boolean(deletingColumn)}
-        title="Delete this column?"
-        body="Cards in the column will be deleted with it."
-        confirmLabel="Delete column"
-        onClose={() => setDeletingColumn(null)}
-        onConfirm={() => {
-          if (deletingColumn) deleteColumn(board.id, deletingColumn);
-        }} />
-      
-
-      <ConfirmDialog
-        open={deletingBoard}
-        title="Delete this board?"
-        body="Every card on the board will be removed. Linked calendar events stay, but lose their card."
-        confirmLabel="Delete board"
-        onClose={() => setDeletingBoard(false)}
-        onConfirm={() => {
-          deleteBoard(board.id);
-          navigate('/boards');
-        }} />
-      
     </div>);
 
 }

@@ -1,14 +1,34 @@
-import React, { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { MenuIcon, ShellIcon, XIcon } from 'lucide-react';
+import { XIcon } from 'lucide-react';
+import { WorkspaceStatus } from './WorkspaceStatus';
 import { Sidebar } from './Sidebar';
+import { AiFab } from '../ai/AiFab';
+import { useAi } from '../../contexts/AiContext';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
+
+import { TopBar } from './TopBar';
 
 export function AppShell() {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const { openCommandBar, isConfigured } = useAi();
+  const { signingOut } = useWorkspace();
+
+  // ── Ctrl+K / Cmd+K → open AI command bar ──────────────────────────────────
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+        e.preventDefault();
+        if (isConfigured && !signingOut) openCommandBar();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [openCommandBar, isConfigured, signingOut]);
 
   return (
-    <div className="flex h-screen min-h-0 w-full bg-canvas">
+    <><div ref={(node) => node?.toggleAttribute('inert', signingOut)} className="flex h-screen min-h-0 w-full bg-canvas">
       <aside className="hidden w-[248px] shrink-0 border-r border-line lg:block">
         <div className="fixed inset-y-0 left-0 w-[248px] border-r border-line">
           <Sidebar />
@@ -16,22 +36,10 @@ export function AppShell() {
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-surface px-4 py-3 lg:hidden">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="Open navigation"
-            className="grid h-9 w-9 place-items-center rounded-lg border border-line bg-surface text-ink-muted transition-colors duration-150 ease-out hover:bg-surface-alt hover:text-ink">
-            
-            <MenuIcon className="h-4 w-4" />
-          </button>
-          <span className="flex items-center gap-2">
-            <ShellIcon className="h-4 w-4 text-accent" aria-hidden="true" />
-            <span className="text-sm font-semibold text-ink">Cove</span>
-          </span>
-        </div>
+        <TopBar onOpenDrawer={() => setDrawerOpen(true)} />
 
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          <WorkspaceStatus />
           <Outlet />
         </main>
       </div>
@@ -68,6 +76,11 @@ export function AppShell() {
           </div>
         }
       </AnimatePresence>
-    </div>);
+
+      {/* AI floating action button */}
+      <AiFab />
+    </div>
+      {signingOut && <div role="status" className="fixed inset-0 z-[100] grid place-items-center bg-canvas/90 text-ink">Finishing saves before signing out…</div>}
+    </>);
 
 }

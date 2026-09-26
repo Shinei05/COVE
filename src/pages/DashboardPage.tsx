@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { differenceInCalendarDays, format, isThisMonth, parseISO } from 'date-fns';
 import {

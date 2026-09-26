@@ -9,6 +9,10 @@ import { createError } from '../middleware/errorHandler';
 const router = Router();
 
 const SALT_ROUNDS = 12;
+const timeZoneSchema = z.string().max(100).refine((zone) => {
+  try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); return true; }
+  catch { return false; }
+}, 'Invalid time zone');
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -39,6 +43,7 @@ const signUpSchema = z.object({
   name: z.string().min(1, 'Name is required').max(80),
   email: z.string().email('Invalid email address'),
   password: z.string().min(6, 'Password must be at least 6 characters'),
+  timeZone: timeZoneSchema.optional(),
 });
 
 const signInSchema = z.object({
@@ -49,7 +54,7 @@ const signInSchema = z.object({
 const updateProfileSchema = z.object({
   name: z.string().min(1).max(80).optional(),
   email: z.string().email().optional(),
-  timeZone: z.string().optional(),
+  timeZone: timeZoneSchema.optional(),
   weekStartsOn: z.union([z.literal(0), z.literal(1)]).optional(),
 });
 
@@ -62,7 +67,7 @@ const changePasswordSchema = z.object({
 
 router.post('/sign-up', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { name, email, password } = signUpSchema.parse(req.body);
+    const { name, email, password, timeZone } = signUpSchema.parse(req.body);
 
     const existing = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
     if (existing) {
@@ -76,9 +81,39 @@ router.post('/sign-up', async (req: Request, res: Response, next: NextFunction) 
         name: name.trim(),
         email: email.toLowerCase(),
         passwordHash,
+        timeZone: timeZone ?? 'UTC',
         onboarded: false,
       },
     });
+
+    // Provision default starter workspace items
+    await Promise.all([
+      prisma.calendarSource.create({
+        data: { userId: user.id, name: 'Personal', color: '#2563c9', visible: true },
+      }),
+      prisma.board.create({
+        data: {
+          userId: user.id,
+          name: 'Main Board',
+          description: 'Default board for tasks',
+          columns: [
+            { id: 'col_todo', title: 'To do' },
+            { id: 'col_inprogress', title: 'In progress' },
+            { id: 'col_done', title: 'Done' },
+          ],
+          labels: [
+            { id: 'lbl_prio', name: 'Priority', color: '#c0392f' },
+            { id: 'lbl_task', name: 'Task', color: '#2563c9' },
+          ],
+        },
+      }),
+      prisma.noteFolder.create({
+        data: { userId: user.id, name: 'General' },
+      }),
+      prisma.bookmarkGroup.create({
+        data: { userId: user.id, name: 'Reading list', position: 0 },
+      }),
+    ]);
 
     const token = signToken({ sub: user.id, email: user.email });
 
@@ -96,12 +131,12 @@ router.post('/sign-in', async (req: Request, res: Response, next: NextFunction) 
 
     const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
     if (!user) {
-      return next(createError('No account found for that email address.', 401, 'INVALID_CREDENTIALS'));
+      return next(createError('Invalid credentials', 401, 'INVALID_CREDENTIALS'));
     }
 
     const match = await bcrypt.compare(password, user.passwordHash);
     if (!match) {
-      return next(createError('That password does not match.', 401, 'INVALID_CREDENTIALS'));
+      return next(createError('Invalid credentials', 401, 'INVALID_CREDENTIALS'));
     }
 
     const token = signToken({ sub: user.id, email: user.email });

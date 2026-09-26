@@ -1,14 +1,16 @@
-import React, { useMemo, useState } from 'react';
-import { NotebookPenIcon } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { useAsyncTask } from '../utils/useAsyncTask';
+import { CheckSquareIcon, FileTextIcon, NotebookPenIcon, PlusIcon } from 'lucide-react';
 import type { Note } from '../types/notes';
 import { useWorkspace } from '../contexts/WorkspaceContext';
+import { useConfirm } from '../contexts/ConfirmContext';
 import { PageHeader } from '../components/layout/PageHeader';
 import { NoteFolderRail } from '../components/notes/NoteFolderRail';
 import { NoteList } from '../components/notes/NoteList';
 import { NoteEditor } from '../components/notes/NoteEditor';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PromptDialog } from '../components/ui/PromptDialog';
-import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { Menu } from '../components/ui/Menu';
 
 function plainText(note: Note): string {
   if (note.kind === 'checklist') return note.items.map((i) => i.text).join(' ');
@@ -24,25 +26,31 @@ export function NotesPage() {
     deleteNoteFolder,
     createNote,
     updateNote,
-    deleteNote
+    flushNote,
+    deleteNote,
+    unlockedNotes,
+    unlockNote,
+    relockNote,
   } = useWorkspace();
+  const { confirm } = useConfirm();
 
   const [folder, setFolder] = useState('all');
   const [selectedId, setSelectedId] = useState<string | null>(notes[0]?.id ?? null);
   const [query, setQuery] = useState('');
-  const [unlocked, setUnlocked] = useState<string[]>([]);
+  const [kindFilter, setKindFilter] = useState<'all' | Note['kind']>('all');
   const [addingFolder, setAddingFolder] = useState(false);
+  const [pendingNoteKind, setPendingNoteKind] = useState<Note['kind'] | null>(null);
   const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
-  const [deletingFolder, setDeletingFolder] = useState<string | null>(null);
   const [protecting, setProtecting] = useState<string | null>(null);
   const [unprotecting, setUnprotecting] = useState<string | null>(null);
-  const [deletingNote, setDeletingNote] = useState<string | null>(null);
   const [passcodeError, setPasscodeError] = useState('');
+  const creating = useAsyncTask();
 
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase();
     return notes.
     filter((note) => folder === 'all' ? true : note.folderId === folder).
+    filter((note) => kindFilter === 'all' || note.kind === kindFilter).
     filter((note) => {
       if (!term) return true;
       if (note.title.toLowerCase().includes(term)) return true;
@@ -52,38 +60,62 @@ export function NotesPage() {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       return b.updatedAt.localeCompare(a.updatedAt);
     });
-  }, [notes, folder, query]);
+  }, [notes, folder, kindFilter, query]);
 
-  const selected = notes.find((n) => n.id === selectedId) ?? visible[0] ?? null;
+  const selected = visible.find((n) => n.id === selectedId) ?? visible[0] ?? null;
   const renamedFolder = noteFolders.find((f) => f.id === renamingFolder);
+  const activeNoteId = selected?.id;
+  useEffect(() => () => { if (activeNoteId) void flushNote(activeNoteId); }, [activeNoteId, flushNote]);
 
-  const addNote = (kind: 'doc' | 'checklist') => {
+  const createInFolder = async (folderId: string, kind: Note['kind']) => {
+    const note = await createNote(folderId, kind);
+    setSelectedId(note.id);
+    setKindFilter(kind);
+    setQuery('');
+  };
+
+  const addNote = (kind: Note['kind']) => {
     const targetFolder = folder === 'all' ? noteFolders[0]?.id : folder;
     if (!targetFolder) {
+      setPendingNoteKind(kind);
       setAddingFolder(true);
       return;
     }
-    const note = createNote(targetFolder, kind);
-    setSelectedId(note.id);
-    setQuery('');
+    void creating.run(() => createInFolder(targetFolder, kind));
   };
 
   return (
     <div className="mx-auto w-full max-w-[1500px]">
       <PageHeader
         title="Notes"
-        description="Rich text and checklists, grouped into folders — with a passcode on the private ones." />
+        description="Rich text and checklists, grouped into folders — with a passcode on the private ones."
+        actions={<Menu label="Create new note or checklist" align="right"
+          trigger={<><PlusIcon className="h-4 w-4" aria-hidden="true" /> New</>}
+          triggerClassName="inline-flex h-9 w-auto items-center gap-1.5 border border-accent bg-accent px-3 text-[13px] font-medium text-accent-ink shadow-soft hover:bg-accent-hover hover:text-accent-ink"
+          items={[
+            { label: 'New note', icon: FileTextIcon, onSelect: () => addNote('doc') },
+            { label: 'New checklist', icon: CheckSquareIcon, onSelect: () => addNote('checklist') },
+          ]} />} />
       
 
       <div className="grid gap-4 lg:grid-cols-[196px_minmax(0,300px)_minmax(0,1fr)]">
+        {creating.error && <p role="alert" className="text-danger">{creating.error}</p>}
         <NoteFolderRail
           folders={noteFolders}
           notes={notes}
           selected={folder}
           onSelect={setFolder}
-          onAddFolder={() => setAddingFolder(true)}
+          onAddFolder={() => { setPendingNoteKind(null); setAddingFolder(true); }}
           onRenameFolder={setRenamingFolder}
-          onDeleteFolder={setDeletingFolder} />
+          onDeleteFolder={(id) => { void confirm({
+            title: 'Delete this folder?',
+            message: 'Notes inside the folder are deleted with it. Remove or delete protected notes first.',
+            confirmLabel: 'Delete folder',
+            onConfirm: async () => {
+              await deleteNoteFolder(id);
+              if (folder === id) setFolder('all');
+            },
+          }); }} />
         
 
         <NoteList
@@ -92,16 +124,18 @@ export function NotesPage() {
           query={query}
           onQuery={setQuery}
           onSelect={setSelectedId}
-          onNewNote={() => addNote('doc')}
-          onNewChecklist={() => addNote('checklist')} />
+          kindFilter={kindFilter}
+          onKindFilter={(kind) => setKindFilter((current) => current === kind ? 'all' : kind)} />
         
 
         {selected ?
         <NoteEditor
+          key={selected.id}
           note={selected}
           folders={noteFolders}
-          unlocked={unlocked.includes(selected.id)}
-          onUnlock={() => setUnlocked((prev) => [...prev, selected.id])}
+          unlocked={Boolean(unlockedNotes[selected.id])}
+          onUnlock={(passcode) => unlockNote(selected.id, passcode)}
+          onRelock={() => relockNote(selected.id)}
           onPatch={(patch) => updateNote(selected.id, patch)}
           onProtect={() => {
             setPasscodeError('');
@@ -111,7 +145,11 @@ export function NotesPage() {
             setPasscodeError('');
             setUnprotecting(selected.id);
           }}
-          onDelete={() => setDeletingNote(selected.id)} /> :
+          onDelete={() => { void confirm({
+            title: 'Delete this note?', message: 'This cannot be undone.',
+            confirmLabel: 'Delete note',
+            onConfirm: async () => { await deleteNote(selected.id); setSelectedId(null); },
+          }); }} /> :
 
 
         <EmptyState
@@ -128,10 +166,11 @@ export function NotesPage() {
         label="Folder name"
         placeholder="e.g. Recipes"
         submitLabel="Create folder"
-        onClose={() => setAddingFolder(false)}
-        onSubmit={(name) => {
-          const created = createNoteFolder(name);
+        onClose={() => { setAddingFolder(false); setPendingNoteKind(null); }}
+        onSubmit={async (name) => {
+          const created = await createNoteFolder(name);
           setFolder(created.id);
+          if (pendingNoteKind) await creating.run(() => createInFolder(created.id, pendingNoteKind));
         }} />
       
 
@@ -141,38 +180,11 @@ export function NotesPage() {
         label="Folder name"
         initialValue={renamedFolder?.name ?? ''}
         onClose={() => setRenamingFolder(null)}
-        onSubmit={(name) => {
-          if (renamingFolder) renameNoteFolder(renamingFolder, name);
+        onSubmit={async (name) => {
+          if (renamingFolder) await renameNoteFolder(renamingFolder, name);
         }} />
       
 
-      <ConfirmDialog
-        open={Boolean(deletingFolder)}
-        title="Delete this folder?"
-        body="Notes inside the folder are deleted with it."
-        confirmLabel="Delete folder"
-        onClose={() => setDeletingFolder(null)}
-        onConfirm={() => {
-          if (deletingFolder) {
-            deleteNoteFolder(deletingFolder);
-            if (folder === deletingFolder) setFolder('all');
-          }
-        }} />
-      
-
-      <ConfirmDialog
-        open={Boolean(deletingNote)}
-        title="Delete this note?"
-        body="This cannot be undone."
-        confirmLabel="Delete note"
-        onClose={() => setDeletingNote(null)}
-        onConfirm={() => {
-          if (deletingNote) {
-            deleteNote(deletingNote);
-            setSelectedId(null);
-          }
-        }} />
-      
 
       <PromptDialog
         open={Boolean(protecting)}
@@ -181,10 +193,9 @@ export function NotesPage() {
         description="You will need this passcode to open the note again."
         submitLabel="Protect note"
         onClose={() => setProtecting(null)}
-        onSubmit={(value) => {
+        onSubmit={async (value) => {
           if (!protecting) return;
-          updateNote(protecting, { locked: true, passcode: value });
-          setUnlocked((prev) => [...prev, protecting]);
+          await updateNote(protecting, { locked: true, passcode: value });
         }} />
       
 
@@ -195,15 +206,11 @@ export function NotesPage() {
         description={passcodeError || 'Confirm the passcode to remove protection from this note.'}
         submitLabel="Remove passcode"
         onClose={() => setUnprotecting(null)}
-        onSubmit={(value) => {
+        onSubmit={async (value) => {
           const note = notes.find((n) => n.id === unprotecting);
           if (!note) return;
-          if (value === note.passcode) {
-            updateNote(note.id, { locked: false, passcode: null });
-            setPasscodeError('');
-          } else {
-            setPasscodeError('That passcode was not right — nothing changed.');
-          }
+          await updateNote(note.id, { locked: false, passcode: value });
+          setPasscodeError('');
         }} />
       
     </div>);

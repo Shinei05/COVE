@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { FolderIcon, LayersIcon, LibraryIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react';
 import { useWorkspace } from '../contexts/WorkspaceContext';
+import { useConfirm } from '../contexts/ConfirmContext';
 import { PageHeader } from '../components/layout/PageHeader';
 import { UploadDropZone } from '../components/library/UploadDropZone';
 import { DocumentRow } from '../components/library/DocumentRow';
@@ -9,7 +10,6 @@ import { Input } from '../components/ui/Input';
 import { Menu } from '../components/ui/Menu';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PromptDialog } from '../components/ui/PromptDialog';
-import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { formatBytes } from '../utils/files';
 import { cn } from '../utils/cn';
 
@@ -23,13 +23,12 @@ export function LibraryPage() {
     updateDocument,
     deleteDocument
   } = useWorkspace();
+  const { confirm } = useConfirm();
 
   const [shelfId, setShelfId] = useState('all');
   const [query, setQuery] = useState('');
   const [addingShelf, setAddingShelf] = useState(false);
-  const [deletingShelf, setDeletingShelf] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
 
   const term = query.trim().toLowerCase();
   const uploadShelf = shelfId === 'all' ? shelves[0] : shelves.find((s) => s.id === shelfId);
@@ -108,7 +107,14 @@ export function LibraryPage() {
                 {
                   label: 'Delete shelf',
                   icon: Trash2Icon,
-                  onSelect: () => setDeletingShelf(shelf.id),
+                  onSelect: () => { void confirm({
+                    title: 'Delete this shelf?', message: 'Documents on the shelf are deleted with it.',
+                    confirmLabel: 'Delete shelf',
+                    onConfirm: async () => {
+                      await deleteShelf(shelf.id);
+                      if (shelfId === shelf.id) setShelfId('all');
+                    },
+                  }); },
                   destructive: true
                 }]
                 } />
@@ -122,8 +128,8 @@ export function LibraryPage() {
           {uploadShelf &&
           <UploadDropZone
             shelfName={uploadShelf.name}
-            onUpload={(files) => {
-              addDocuments(uploadShelf.id, files);
+            onUpload={async (files) => {
+              await addDocuments(uploadShelf.id, files);
               setShelfId(uploadShelf.id);
             }} />
 
@@ -177,7 +183,11 @@ export function LibraryPage() {
                 onRename={() => setRenaming(document.id)}
                 onToggleStar={() => updateDocument(document.id, { starred: !document.starred })}
                 onMove={(target) => updateDocument(document.id, { shelfId: target })}
-                onDelete={() => setDeleting(document.id)} />
+                onDelete={() => { void confirm({
+                  title: 'Delete this document?', message: 'It will be removed from the library.',
+                  confirmLabel: 'Delete document',
+                  onConfirm: () => deleteDocument(document.id),
+                }); }} />
 
               )}
                   </ul>
@@ -196,8 +206,8 @@ export function LibraryPage() {
         placeholder="e.g. Travel"
         submitLabel="Create shelf"
         onClose={() => setAddingShelf(false)}
-        onSubmit={(name, description) => {
-          const created = createShelf(name, description);
+        onSubmit={async (name, description) => {
+          const created = await createShelf(name, description);
           setShelfId(created.id);
         }} />
       
@@ -208,35 +218,11 @@ export function LibraryPage() {
         label="File name"
         initialValue={renamingDoc?.name ?? ''}
         onClose={() => setRenaming(null)}
-        onSubmit={(name) => {
-          if (renaming) updateDocument(renaming, { name });
+        onSubmit={async (name) => {
+          if (renaming) await updateDocument(renaming, { name });
         }} />
       
 
-      <ConfirmDialog
-        open={Boolean(deleting)}
-        title="Delete this document?"
-        body="It will be removed from the library."
-        confirmLabel="Delete document"
-        onClose={() => setDeleting(null)}
-        onConfirm={() => {
-          if (deleting) deleteDocument(deleting);
-        }} />
-      
-
-      <ConfirmDialog
-        open={Boolean(deletingShelf)}
-        title="Delete this shelf?"
-        body="Documents on the shelf are deleted with it."
-        confirmLabel="Delete shelf"
-        onClose={() => setDeletingShelf(null)}
-        onConfirm={() => {
-          if (deletingShelf) {
-            deleteShelf(deletingShelf);
-            if (shelfId === deletingShelf) setShelfId('all');
-          }
-        }} />
-      
     </div>);
 
 }

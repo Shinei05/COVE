@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
+import { crossLinkTransaction, detachEventsForCards } from '../lib/crossLinks';
 import { authenticateJWT } from '../middleware/auth';
 import { createError } from '../middleware/errorHandler';
 
@@ -56,10 +57,31 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 
 router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const boards = await prisma.board.findMany({
+    let boards = await prisma.board.findMany({
       where: { userId: req.user!.sub },
       orderBy: { createdAt: 'asc' },
     });
+
+    if (boards.length === 0) {
+      const defaultBoard = await prisma.board.create({
+        data: {
+          userId: req.user!.sub,
+          name: 'Main Board',
+          description: 'Default board for tasks',
+          columns: [
+            { id: 'col_todo', title: 'To do' },
+            { id: 'col_inprogress', title: 'In progress' },
+            { id: 'col_done', title: 'Done' },
+          ],
+          labels: [
+            { id: 'lbl_prio', name: 'Priority', color: '#c0392f' },
+            { id: 'lbl_task', name: 'Task', color: '#2563c9' },
+          ],
+        },
+      });
+      boards = [defaultBoard];
+    }
+
     res.json({ boards: boards.map(toFrontend) });
   } catch (err) { next(err); }
 });
@@ -108,8 +130,13 @@ router.delete('/:id', async (req: Request, res: Response, next: NextFunction) =>
   try {
     const existing = await prisma.board.findFirst({ where: { id: req.params.id, userId: req.user!.sub } });
     if (!existing) return next(createError('Board not found.', 404, 'NOT_FOUND'));
-    await prisma.board.delete({ where: { id: req.params.id } });
-    res.status(204).send();
+    const events = await crossLinkTransaction(async (tx) => {
+      const cards = await tx.kanbanCard.findMany({ where: { boardId: existing.id, userId: req.user!.sub }, select: { id: true } });
+      const events = await detachEventsForCards(tx, req.user!.sub, cards.map((card) => card.id));
+      await tx.board.delete({ where: { id: existing.id } });
+      return events;
+    });
+    res.json({ deletedBoardId: existing.id, events: events.map((event) => ({ id: event.id, linkedCardId: null })) });
   } catch (err) { next(err); }
 });
 
@@ -152,12 +179,14 @@ router.delete('/:id/columns/:colId', async (req: Request, res: Response, next: N
     if (!board) return next(createError('Board not found.', 404, 'NOT_FOUND'));
 
     const columns = (board.columns as unknown as BoardColumn[]).filter((c) => c.id !== req.params.colId);
-    await prisma.$transaction([
-      prisma.board.update({ where: { id: board.id }, data: { columns: columns as unknown as object[] } }),
-      // Delete cards in that column
-      prisma.kanbanCard.deleteMany({ where: { boardId: board.id, columnId: req.params.colId } }),
-    ]);
-    res.status(204).send();
+    const result = await crossLinkTransaction(async (tx) => {
+      const updated = await tx.board.update({ where: { id: board.id }, data: { columns: columns as unknown as object[] } });
+      const cards = await tx.kanbanCard.findMany({ where: { boardId: board.id, columnId: req.params.colId, userId: req.user!.sub }, select: { id: true } });
+      const events = await detachEventsForCards(tx, req.user!.sub, cards.map((card) => card.id));
+      await tx.kanbanCard.deleteMany({ where: { boardId: board.id, columnId: req.params.colId, userId: req.user!.sub } });
+      return { board: updated, events };
+    });
+    res.json({ board: toFrontend(result.board), events: result.events.map((event) => ({ id: event.id, linkedCardId: null })) });
   } catch (err) { next(err); }
 });
 

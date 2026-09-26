@@ -1,8 +1,10 @@
-import React, { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useAsyncTask } from '../../utils/useAsyncTask';
 import { format, parseISO } from 'date-fns';
 import { CalendarIcon, PaperclipIcon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react';
 import type { Board, KanbanCard } from '../../types/kanban';
 import { useWorkspace } from '../../contexts/WorkspaceContext';
+import { useToast } from '../../contexts/ToastContext';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
@@ -20,67 +22,145 @@ export interface CardDialogProps {
   open: boolean;
   card: KanbanCard | null;
   board: Board;
+  /** Column to receive a new card when card is null. */
+  columnId?: string | null;
+  onCreated?: (id: string) => void;
   onClose: () => void;
 }
 
-export function CardDialog({ open, card, board, onClose }: CardDialogProps) {
-  const { events, updateCard, deleteCard, attachToCard, setCardCalendarLink, addLabel } = useWorkspace();
+export function CardDialog({ open, card, board, columnId, onCreated, onClose }: CardDialogProps) {
+  const { events, createCard, updateCard, deleteCard, attachToCard, removeAttachment: removeLocalAttachment, setCardCalendarLink, addLabel } = useWorkspace();
+  const { warning, info } = useToast();
+  const task = useAsyncTask();
+  const { clearError } = task;
+  const [title, setTitle] = useState(card?.title ?? '');
+  const [description, setDescription] = useState(card?.description ?? '');
+  const [dueDate, setDueDate] = useState(card?.dueDate ?? '');
+  const [completed, setCompleted] = useState(card?.completed ?? false);
+  const [labelIds, setLabelIds] = useState(card?.labelIds ?? []);
+  const [linkCalendar, setLinkCalendar] = useState(Boolean(card?.linkedEventId));
+  const [stagedFiles, setStagedFiles] = useState<File[]>([]);
+  const [validationError, setValidationError] = useState('');
+  const draftTarget = card?.id ?? `new:${board.id}:${columnId ?? ''}`;
+  const initializedTarget = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) { initializedTarget.current = null; return; }
+    if (initializedTarget.current === draftTarget) return;
+    initializedTarget.current = draftTarget;
+    setTitle(card?.title ?? '');
+    setDescription(card?.description ?? '');
+    setDueDate(card?.dueDate ?? '');
+    setCompleted(card?.completed ?? false);
+    setLabelIds(card?.labelIds ?? []);
+    setLinkCalendar(Boolean(card?.linkedEventId));
+    setStagedFiles([]);
+    setNewLabel('');
+    setValidationError('');
+    clearError();
+  }, [open, draftTarget, card?.title, card?.description, card?.dueDate,
+    card?.completed, card?.labelIds, card?.linkedEventId, clearError]);
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (open && card && (title !== card.title || description !== card.description)) {
+        event.preventDefault(); event.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [open, card, title, description]);
   const fileInput = useRef<HTMLInputElement>(null);
   const [newLabel, setNewLabel] = useState('');
 
-  if (!card) return null;
+  if (!card && !columnId) return null;
 
-  const linkedEvent = events.find((e) => e.id === card.linkedEventId);
+  const linkedEvent = card ? events.find((e) => e.id === card.linkedEventId) : undefined;
 
   const toggleLabel = (labelId: string) => {
-    const next = card.labelIds.includes(labelId) ?
-    card.labelIds.filter((id) => id !== labelId) :
-    [...card.labelIds, labelId];
-    updateCard(card.id, { labelIds: next });
+    const current = card ? card.labelIds : labelIds;
+    const next = current.includes(labelId) ? current.filter((id) => id !== labelId) : [...current, labelId];
+    if (card) void updateCard(card.id, { labelIds: next });
+    else setLabelIds(next);
   };
 
   const createLabel = () => {
     const name = newLabel.trim();
     if (!name) return;
-    addLabel(board.id, { name, color: LABEL_COLORS[board.labels.length % LABEL_COLORS.length] });
-    setNewLabel('');
+    void task.run(async () => {
+      const updatedBoard = await addLabel(board.id, { name, color: LABEL_COLORS[board.labels.length % LABEL_COLORS.length] });
+      if (!card) {
+        const added = updatedBoard.labels.find((label) => !board.labels.some((existing) => existing.id === label.id));
+        if (added) setLabelIds((previous) => [...previous, added.id]);
+      }
+      setNewLabel('');
+    });
   };
 
-  const removeAttachment = (attachmentId: string) =>
-  updateCard(card.id, { attachments: card.attachments.filter((a) => a.id !== attachmentId) });
+  const removeAttachment = (attachmentId: string) => {
+    if (card) removeLocalAttachment(card.id, attachmentId);
+    else setStagedFiles((files) => files.filter((_, index) => String(index) !== attachmentId));
+    info('Attachment removed', 'This change only affects this session.');
+  };
+
+  const saveAndClose = () => task.run(async () => {
+    const trimmed = title.trim();
+    if (!trimmed) { setValidationError('Give the card a title.'); return; }
+    setValidationError('');
+    if (card) {
+      if (trimmed !== card.title || description !== card.description)
+        await updateCard(card.id, { title: trimmed, description });
+    } else if (columnId) {
+      const created = await createCard(board.id, columnId, trimmed, {
+        description, dueDate: dueDate || null, labelIds, completed,
+      });
+      if (stagedFiles.length) {
+        attachToCard(created.id, stagedFiles);
+        warning('Attachments are temporary', 'File storage is not configured yet.');
+      }
+      if (linkCalendar) {
+        try { await setCardCalendarLink(created.id, true); }
+        catch { onCreated?.(created.id); return; }
+      }
+    }
+    onClose();
+  });
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
-      title="Card"
-      description={board.name}
+      onClose={() => { if (!task.busy) { if (card) void saveAndClose(); else onClose(); } }}
+      title={card ? 'Card' : 'New card'}
+      description={card ? board.name : `${board.name} · ${board.columns.find((column) => column.id === columnId)?.title ?? ''}`}
       footer={
       <>
-          <Button
+          {card && <Button
           variant="danger"
           size="sm"
           className="mr-auto"
-          onClick={() => {
-            deleteCard(card.id);
+          disabled={task.busy}
+          onClick={() => task.run(async () => {
+            await deleteCard(card.id);
             onClose();
-          }}>
+          })}>
           
             <Trash2Icon className="h-3.5 w-3.5" />
             Delete card
-          </Button>
-          <Button variant="primary" size="sm" onClick={onClose}>
-            Done
+          </Button>}
+          {!card && <Button variant="ghost" size="sm" onClick={onClose} disabled={task.busy}>Cancel</Button>}
+          <Button variant="primary" size="sm" onClick={saveAndClose} disabled={task.busy}>
+            {task.busy ? 'Saving…' : card ? 'Save and close' : 'Create card'}
           </Button>
         </>
       }>
       
       <div className="flex flex-col gap-4">
+        {(task.error || validationError) && <p role="alert" className="text-danger">{task.error || validationError}</p>}
         <Field label="Title" htmlFor="card-title">
           <Input
             id="card-title"
-            value={card.title}
-            onChange={(e) => updateCard(card.id, { title: e.target.value })} />
+            autoFocus={!card}
+            value={title}
+            disabled={task.busy}
+            onChange={(e) => { setTitle(e.target.value); setValidationError(''); }} />
           
         </Field>
 
@@ -88,9 +168,10 @@ export function CardDialog({ open, card, board, onClose }: CardDialogProps) {
           <Textarea
             id="card-description"
             rows={3}
-            value={card.description}
+            value={description}
+            disabled={task.busy}
             placeholder="Add more detail"
-            onChange={(e) => updateCard(card.id, { description: e.target.value })} />
+            onChange={(e) => setDescription(e.target.value)} />
           
         </Field>
 
@@ -99,14 +180,19 @@ export function CardDialog({ open, card, board, onClose }: CardDialogProps) {
             <Input
               id="card-due"
               type="date"
-              value={card.dueDate ?? ''}
-              onChange={(e) => updateCard(card.id, { dueDate: e.target.value || null })} />
+              value={card ? card.dueDate ?? '' : dueDate}
+              disabled={task.busy}
+              onChange={(e) => {
+                if (card) void updateCard(card.id, { dueDate: e.target.value || null });
+                else setDueDate(e.target.value);
+              }} />
             
           </Field>
           <div className="flex items-end pb-1">
             <Switch
-              checked={card.completed}
-              onChange={(next) => updateCard(card.id, { completed: next })}
+              checked={card ? card.completed : completed}
+              disabled={task.busy}
+              onChange={(next) => { if (card) void updateCard(card.id, { completed: next }); else setCompleted(next); }}
               label="Mark as done" />
             
           </div>
@@ -116,12 +202,13 @@ export function CardDialog({ open, card, board, onClose }: CardDialogProps) {
           <p className="mb-1.5 text-[12px] font-medium text-ink-muted">Labels</p>
           <div className="flex flex-wrap gap-1.5">
             {board.labels.map((label) => {
-              const active = card.labelIds.includes(label.id);
+              const active = (card ? card.labelIds : labelIds).includes(label.id);
               return (
                 <button
                   key={label.id}
                   type="button"
                   aria-pressed={active}
+                  disabled={task.busy}
                   onClick={() => toggleLabel(label.id)}
                   className={cn(
                     'rounded-md border px-2 py-1 text-[12px] font-medium transition-colors duration-150 ease-out',
@@ -161,7 +248,7 @@ export function CardDialog({ open, card, board, onClose }: CardDialogProps) {
         <div>
           <div className="mb-1.5 flex items-center justify-between">
             <p className="text-[12px] font-medium text-ink-muted">Attachments</p>
-            <Button size="sm" variant="secondary" onClick={() => fileInput.current?.click()}>
+            <Button size="sm" variant="secondary" disabled={task.busy} onClick={() => fileInput.current?.click()}>
               <PaperclipIcon className="h-3.5 w-3.5" />
               Attach file
             </Button>
@@ -171,18 +258,26 @@ export function CardDialog({ open, card, board, onClose }: CardDialogProps) {
               multiple
               className="hidden"
               onChange={(e) => {
-                if (e.target.files) attachToCard(card.id, e.target.files);
+                const selected = e.target.files;
+                if (selected?.length) {
+                  if (card) {
+                    attachToCard(card.id, selected);
+                    warning('Attachment is temporary', 'File storage is not configured yet.');
+                  } else setStagedFiles((files) => [...files, ...Array.from(selected)]);
+                }
                 e.target.value = '';
               }} />
             
           </div>
-          {card.attachments.length === 0 ?
+          {(card ? card.attachments.length : stagedFiles.length) === 0 ?
           <p className="rounded-lg border border-dashed border-line-strong px-3 py-3 text-[12.5px] text-ink-subtle">
               Nothing attached yet.
             </p> :
 
           <ul className="flex flex-col gap-1.5">
-              {card.attachments.map((attachment) =>
+              {(card ? card.attachments : stagedFiles.map((file, index) => ({
+                id: String(index), name: file.name, size: file.size, url: '',
+              }))).map((attachment) =>
             <li
               key={attachment.id}
               className="flex items-center gap-2 rounded-lg border border-line bg-surface-alt px-3 py-2">
@@ -208,8 +303,9 @@ export function CardDialog({ open, card, board, onClose }: CardDialogProps) {
 
         <div className="rounded-lg border border-line bg-surface-alt p-3.5">
           <Switch
-            checked={Boolean(card.linkedEventId)}
-            onChange={(next) => setCardCalendarLink(card.id, next)}
+            checked={card ? Boolean(card.linkedEventId) : linkCalendar}
+            disabled={task.busy}
+            onChange={(next) => { if (card) void setCardCalendarLink(card.id, next); else setLinkCalendar(next); }}
             label="Show this card on the calendar"
             description="Creates a linked event. Move either one and the other follows." />
           

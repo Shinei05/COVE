@@ -1,11 +1,12 @@
-import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import type { ThemeId } from './types/account';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { SessionProvider, useSession } from './contexts/SessionContext';
 import { WorkspaceProvider } from './contexts/WorkspaceContext';
+import { AiProvider } from './contexts/AiContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { ConfirmProvider } from './contexts/ConfirmContext';
+import { AiCommandBar } from './components/ai/AiCommandBar';
 import { AppShell } from './components/layout/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { OnboardingPage } from './pages/OnboardingPage';
@@ -77,9 +78,12 @@ export function App({ theme }: AppProps) {
         <ConfirmProvider>
           <SessionProvider>
             <WorkspaceProvider>
-              <BrowserRouter>
-                <CoveRoutes />
-              </BrowserRouter>
+              <AiProvider>
+                <BrowserRouter>
+                  <CoveRoutes />
+                </BrowserRouter>
+                <AiCommandBar />
+              </AiProvider>
             </WorkspaceProvider>
           </SessionProvider>
         </ConfirmProvider>

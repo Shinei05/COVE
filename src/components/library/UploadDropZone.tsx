@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useAsyncTask } from '../../utils/useAsyncTask';
 import { UploadCloudIcon } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { ACCEPTED_FILE_TYPES } from '../../utils/files';
@@ -6,12 +7,13 @@ import { cn } from '../../utils/cn';
 
 export interface UploadDropZoneProps {
   shelfName: string;
-  onUpload: (files: FileList) => void;
+  onUpload: (files: FileList) => Promise<unknown>;
 }
 
 export function UploadDropZone({ shelfName, onUpload }: UploadDropZoneProps) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  const task = useAsyncTask();
 
   return (
     <div
@@ -23,7 +25,8 @@ export function UploadDropZone({ shelfName, onUpload }: UploadDropZoneProps) {
       onDrop={(e) => {
         e.preventDefault();
         setOver(false);
-        if (e.dataTransfer.files.length > 0) onUpload(e.dataTransfer.files);
+        const files = e.dataTransfer.files;
+        if (files.length > 0) void task.run(() => onUpload(files));
       }}
       className={cn(
         'flex flex-wrap items-center gap-4 rounded-xl border border-dashed bg-surface-alt px-5 py-4 transition-colors duration-150 ease-out',
@@ -34,12 +37,14 @@ export function UploadDropZone({ shelfName, onUpload }: UploadDropZoneProps) {
         <UploadCloudIcon className="h-5 w-5" aria-hidden="true" />
       </span>
       <div className="min-w-0 flex-1">
+        {task.error && <p role="alert" className="text-danger">{task.error}</p>}
         <p className="text-[13.5px] font-medium text-ink">Add documents to {shelfName}</p>
         <p className="text-[12px] text-ink-muted">
           Drop files here, or browse. PDF, DOCX, XLSX, PPTX, CSV, images and archives.
+          {' '}File previews are temporary until storage is configured.
         </p>
       </div>
-      <Button variant="secondary" size="sm" onClick={() => input.current?.click()}>
+      <Button variant="secondary" size="sm" disabled={task.busy} onClick={() => input.current?.click()}>
         Browse files
       </Button>
       <input
@@ -49,7 +54,8 @@ export function UploadDropZone({ shelfName, onUpload }: UploadDropZoneProps) {
         accept={ACCEPTED_FILE_TYPES}
         className="hidden"
         onChange={(e) => {
-          if (e.target.files && e.target.files.length > 0) onUpload(e.target.files);
+          const files = e.target.files;
+          if (files && files.length > 0) void task.run(() => onUpload(files));
           e.target.value = '';
         }} />
       

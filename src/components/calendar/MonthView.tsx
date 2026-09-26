@@ -1,15 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import { format, isSameDay, isSameMonth, isToday } from 'date-fns';
 import { RepeatIcon } from 'lucide-react';
-import type { CalendarSource, EventOccurrence } from '../../types/calendar';
+import type { EventOccurrence } from '../../types/calendar';
 import { formatTime, monthGrid } from '../../utils/date';
 import { cn } from '../../utils/cn';
+import { eventColor } from '../../utils/eventColor';
 
 export interface MonthViewProps {
   anchor: Date;
   weekStartsOn: 0 | 1;
   occurrences: EventOccurrence[];
-  calendars: CalendarSource[];
   onOpenEvent: (occ: EventOccurrence) => void;
   onCreateAt: (date: Date) => void;
   onReschedule: (eventId: string, nextStart: Date) => void;
@@ -21,7 +21,6 @@ export function MonthView({
   anchor,
   weekStartsOn,
   occurrences,
-  calendars,
   onOpenEvent,
   onCreateAt,
   onReschedule
@@ -29,9 +28,6 @@ export function MonthView({
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const days = useMemo(() => monthGrid(anchor, weekStartsOn), [anchor, weekStartsOn]);
-
-  const colorOf = (calendarId: string) =>
-  calendars.find((c) => c.id === calendarId)?.color ?? 'var(--cove-accent)';
 
   const headings = days.slice(0, 7).map((day) => format(day, 'EEE'));
 
@@ -112,7 +108,7 @@ export function MonthView({
 
               <ul className="flex flex-col gap-1">
                 {visible.map((occ) => {
-                  const color = colorOf(occ.event.calendarId);
+                  const color = eventColor(occ.event);
                   return (
                     <li key={occ.key}>
                       <button

@@ -21,10 +21,18 @@ const patchFolderSchema = z.object({
 
 router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const folders = await prisma.noteFolder.findMany({
+    let folders = await prisma.noteFolder.findMany({
       where: { userId: req.user!.sub },
       orderBy: { createdAt: 'asc' },
     });
+
+    if (folders.length === 0) {
+      const defaultFolder = await prisma.noteFolder.create({
+        data: { userId: req.user!.sub, name: 'General' },
+      });
+      folders = [defaultFolder];
+    }
+
     res.json({ folders: folders.map(({ id, name }) => ({ id, name })) });
   } catch (err) { next(err); }
 });
@@ -67,6 +75,8 @@ router.delete('/:id', async (req: Request, res: Response, next: NextFunction) =>
       where: { id: req.params.id, userId: req.user!.sub },
     });
     if (!existing) return next(createError('Folder not found.', 404, 'NOT_FOUND'));
+    const lockedCount = await prisma.note.count({ where: { folderId: existing.id, userId: req.user!.sub, locked: true } });
+    if (lockedCount) return next(createError('Remove or delete protected notes before deleting this folder.', 409, 'FOLDER_HAS_LOCKED_NOTES'));
     await prisma.noteFolder.delete({ where: { id: req.params.id } });
     res.status(204).send();
   } catch (err) { next(err); }

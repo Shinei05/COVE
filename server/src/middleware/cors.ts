@@ -14,7 +14,7 @@ const options: CorsOptions = {
     callback(new Error(`CORS: origin '${origin}' is not allowed`));
   },
   methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Note-Unlock'],
   credentials: true,
 };
 

@@ -62,7 +62,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   };
 
   const jwt = token.get();
-  if (jwt) {
+  if (jwt && !headers['Authorization']) {
     headers['Authorization'] = `Bearer ${jwt}`;
   }
 
