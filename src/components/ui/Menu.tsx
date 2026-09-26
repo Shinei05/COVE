@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import { MoreHorizontalIcon, BoxIcon } from "lucide-react";
+import { MoreHorizontalIcon, type LucideIcon } from "lucide-react";
 import { cn } from "../../utils/cn";
 export interface MenuItem {
   label: string;
-  icon?: BoxIcon;
+  icon?: LucideIcon;
   onSelect: () => void;
   destructive?: boolean;
 }
@@ -13,13 +13,15 @@ export interface MenuProps {
   align?: 'left' | 'right';
   className?: string;
   trigger?: React.ReactNode;
+  triggerClassName?: string;
 }
 export function Menu({
   items,
   label,
   align = 'right',
   className,
-  trigger
+  trigger,
+  triggerClassName
 }: MenuProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -39,7 +41,7 @@ export function Menu({
     };
   }, [open]);
   return <div ref={ref} className={cn('relative', className)}>
-      <button type="button" aria-label={label} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)} className={cn('grid h-8 w-8 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 ease-out hover:bg-sunken hover:text-ink', open && 'bg-sunken text-ink')}>
+      <button type="button" aria-label={label} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)} className={cn('grid h-8 w-8 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 ease-out hover:bg-sunken hover:text-ink', open && 'bg-sunken text-ink', triggerClassName)}>
         {trigger ?? <MoreHorizontalIcon className="h-4 w-4" />}
       </button>
       {open && <div role="menu" className={cn('absolute z-30 mt-1 min-w-[11rem] overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-pop', align === 'right' ? 'right-0' : 'left-0')}>

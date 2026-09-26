@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
+import { crossLinkTransaction, detachCardsForEvents } from '../lib/crossLinks';
 import { authenticateJWT } from '../middleware/auth';
 import { createError } from '../middleware/errorHandler';
 import type { Recurrence } from '../types/calendar';
@@ -38,10 +39,23 @@ const patchCalendarSchema = z.object({
 
 router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const sources = await prisma.calendarSource.findMany({
+    let sources = await prisma.calendarSource.findMany({
       where: { userId: req.user!.sub },
       orderBy: { createdAt: 'asc' },
     });
+
+    if (sources.length === 0) {
+      const defaultCal = await prisma.calendarSource.create({
+        data: {
+          userId: req.user!.sub,
+          name: 'Personal',
+          color: '#2563c9',
+          visible: true,
+        },
+      });
+      sources = [defaultCal];
+    }
+
     res.json({ calendars: sources.map(toFrontend) });
   } catch (err) {
     next(err);
@@ -92,8 +106,13 @@ router.delete('/:id', async (req: Request, res: Response, next: NextFunction) =>
     });
     if (!existing) return next(createError('Calendar not found.', 404, 'NOT_FOUND'));
 
-    await prisma.calendarSource.delete({ where: { id: req.params.id } });
-    res.status(204).send();
+    const cards = await crossLinkTransaction(async (tx) => {
+      const events = await tx.calendarEvent.findMany({ where: { calendarId: existing.id, userId: req.user!.sub }, select: { id: true } });
+      const cards = await detachCardsForEvents(tx, req.user!.sub, events.map((event) => event.id));
+      await tx.calendarSource.delete({ where: { id: existing.id } });
+      return cards;
+    });
+    res.json({ deletedCalendarId: existing.id, cards: cards.map((card) => ({ id: card.id, linkedEventId: null })) });
   } catch (err) {
     next(err);
   }

@@ -15,7 +15,7 @@ export const THEME_STORAGE_KEY = 'cove_theme';
 interface ThemeValue {
   theme: ThemeId;
   mode: ThemeMode;
-  setTheme: (id: ThemeId) => void;
+  setTheme: (id: ThemeId) => boolean;
 }
 
 const ThemeContext = createContext<ThemeValue | null>(null);
@@ -81,8 +81,9 @@ export function ThemeProvider({ initialTheme, children }: ThemeProviderProps) {
     setThemeState(id);
     try {
       localStorage.setItem(THEME_STORAGE_KEY, id);
+      return true;
     } catch {
-      // Ignore localStorage errors
+      return false;
     }
   }, []);
 

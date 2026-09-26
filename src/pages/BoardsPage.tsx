@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { ChevronRightIcon, KanbanSquareIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { useWorkspace } from '../contexts/WorkspaceContext';
+import { useConfirm } from '../contexts/ConfirmContext';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Panel } from '../components/ui/Panel';
 import { Button } from '../components/ui/Button';
@@ -10,14 +11,13 @@ import { Menu } from '../components/ui/Menu';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PromptDialog } from '../components/ui/PromptDialog';
-import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 
 export function BoardsPage() {
   const { boards, cards, createBoard, updateBoard, deleteBoard } = useWorkspace();
+  const { confirm } = useConfirm();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
 
   const stats = useMemo(
     () =>
@@ -110,7 +110,12 @@ export function BoardsPage() {
               {
                 label: 'Delete board',
                 icon: Trash2Icon,
-                onSelect: () => setDeleting(board.id),
+                onSelect: () => { void confirm({
+                  title: 'Delete this board?',
+                  message: 'Every card on the board will be removed. Linked calendar events stay, but lose their card.',
+                  confirmLabel: 'Delete board',
+                  onConfirm: () => deleteBoard(board.id),
+                }); },
                 destructive: true
               }]
               } />
@@ -136,8 +141,8 @@ export function BoardsPage() {
         placeholder="e.g. Home renovation"
         submitLabel="Create board"
         onClose={() => setCreating(false)}
-        onSubmit={(name, description) => {
-          const board = createBoard(name, description);
+        onSubmit={async (name, description) => {
+          const board = await createBoard(name, description);
           navigate(`/boards/${board.id}`);
         }} />
       
@@ -150,21 +155,11 @@ export function BoardsPage() {
         initialValue={renamingBoard?.name ?? ''}
         initialSecondary={renamingBoard?.description ?? ''}
         onClose={() => setRenaming(null)}
-        onSubmit={(name, description) => {
-          if (renaming) updateBoard(renaming, { name, description });
+        onSubmit={async (name, description) => {
+          if (renaming) await updateBoard(renaming, { name, description });
         }} />
       
 
-      <ConfirmDialog
-        open={Boolean(deleting)}
-        title="Delete this board?"
-        body="Every card on the board will be removed. Linked calendar events stay, but lose their card."
-        confirmLabel="Delete board"
-        onClose={() => setDeleting(null)}
-        onConfirm={() => {
-          if (deleting) deleteBoard(deleting);
-        }} />
-      
     </div>);
 
 }

@@ -1,4 +1,3 @@
-import React from 'react';
 import { format, parseISO } from 'date-fns';
 import { FolderInputIcon, PencilIcon, StarIcon, Trash2Icon } from 'lucide-react';
 import type { LibraryDocument, LibraryShelf } from '../../types/library';

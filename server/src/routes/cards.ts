@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../db';
+import { crossLinkTransaction, detachEventsForCards, lockCard } from '../lib/crossLinks';
 import { authenticateJWT } from '../middleware/auth';
 import { createError } from '../middleware/errorHandler';
 
@@ -40,6 +42,7 @@ function eventToFrontend(e: any) {
     timeZone: e.timeZone,
     recurrence: e.recurrence,
     reminderMinutes: e.reminderMinutes ?? null,
+    color: e.color ?? null,
     linkedCardId: e.linkedCardId ?? null,
   };
 }
@@ -56,6 +59,10 @@ const createCardSchema = z.object({
   boardId: z.string().min(1),
   columnId: z.string().min(1),
   title: z.string().min(1).max(200),
+  description: z.string().max(5000).optional(),
+  dueDate: z.string().nullable().optional(),
+  labelIds: z.array(z.string()).optional(),
+  completed: z.boolean().optional(),
 });
 
 const patchCardSchema = z.object({
@@ -64,8 +71,7 @@ const patchCardSchema = z.object({
   dueDate: z.string().nullable().optional(),
   labelIds: z.array(z.string()).optional(),
   completed: z.boolean().optional(),
-  linkedEventId: z.string().nullable().optional(),
-});
+}).strict();
 
 const moveCardSchema = z.object({
   columnId: z.string().min(1),
@@ -103,7 +109,7 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
 
 router.post('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { boardId, columnId, title } = createCardSchema.parse(req.body);
+    const { boardId, columnId, title, description, dueDate, labelIds, completed } = createCardSchema.parse(req.body);
 
     // Verify board ownership
     const board = await prisma.board.findFirst({ where: { id: boardId, userId: req.user!.sub } });
@@ -117,7 +123,17 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
     const position = (lastCard?.position ?? 0) + 1000;
 
     const card = await prisma.kanbanCard.create({
-      data: { userId: req.user!.sub, boardId, columnId, title, position },
+      data: {
+        userId: req.user!.sub,
+        boardId,
+        columnId,
+        title,
+        position,
+        description: description ?? '',
+        dueDate: dueDate ?? null,
+        labelIds: labelIds ?? [],
+        completed: completed ?? false,
+      },
     });
 
     res.status(201).json({ card: cardToFrontend(card) });
@@ -125,54 +141,33 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
 });
 
 // ─── PATCH /cards/:id ─────────────────────────────────────────────────────────
-// Phase 7: propagates title and dueDate changes to the linked CalendarEvent.
+// Propagate both sides in one transaction.
 
 router.patch('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if (req.body && 'linkedEventId' in req.body) return next(createError('Use the link-event endpoint to change links.', 422, 'VALIDATION_ERROR'));
     const patch = patchCardSchema.parse(req.body);
-    const existing = await prisma.kanbanCard.findFirst({
-      where: { id: req.params.id, userId: req.user!.sub },
+    const { card, event } = await crossLinkTransaction(async (tx) => {
+      const existing = await lockCard(tx, req.params.id, req.user!.sub);
+      if (!existing) throw createError('Card not found.', 404, 'NOT_FOUND');
+      const linked = existing.linkedEventId ? await tx.calendarEvent.findFirst({
+        where: { id: existing.linkedEventId, userId: req.user!.sub, linkedCardId: existing.id },
+      }) : null;
+      if (existing.linkedEventId && !linked) throw createError('Card link is inconsistent.', 409, 'LINK_INCONSISTENT');
+      const card = await tx.kanbanCard.update({ where: { id: existing.id }, data: {
+        ...patch, labelIds: patch.labelIds as string[] | undefined,
+      } });
+      const eventPatch: { title?: string; start?: string; end?: string } = {};
+      if (patch.title !== undefined) eventPatch.title = patch.title;
+      if (linked && patch.dueDate) {
+        eventPatch.start = shiftToDate(linked.start, patch.dueDate);
+        eventPatch.end = shiftToDate(linked.end, patch.dueDate);
+      }
+      const event = linked && Object.keys(eventPatch).length
+        ? await tx.calendarEvent.update({ where: { id: linked.id }, data: eventPatch }) : null;
+      return { card, event };
     });
-    if (!existing) return next(createError('Card not found.', 404, 'NOT_FOUND'));
-
-    const updatedCard = await prisma.kanbanCard.update({
-      where: { id: req.params.id },
-      data: {
-        ...patch,
-        labelIds: patch.labelIds as string[] | undefined,
-      },
-    });
-
-    // ─── Phase 7: propagate to linked event ──────────────────────────────────
-    let updatedEvent = null;
-    if (existing.linkedEventId) {
-      const eventPatch: Record<string, unknown> = {};
-
-      if (patch.title !== undefined) {
-        eventPatch.title = patch.title;
-      }
-      if (patch.dueDate !== undefined && patch.dueDate !== null) {
-        // Re-fetch the event to get current start/end times
-        const ev = await prisma.calendarEvent.findFirst({
-          where: { id: existing.linkedEventId, userId: req.user!.sub },
-        });
-        if (ev) {
-          eventPatch.start = shiftToDate(ev.start, patch.dueDate);
-          eventPatch.end   = shiftToDate(ev.end,   patch.dueDate);
-        }
-      }
-
-      if (Object.keys(eventPatch).length > 0) {
-        updatedEvent = await prisma.calendarEvent.update({
-          where: { id: existing.linkedEventId },
-          data: eventPatch,
-        });
-      }
-    }
-
-    const response: Record<string, unknown> = { card: cardToFrontend(updatedCard) };
-    if (updatedEvent) response.event = eventToFrontend(updatedEvent);
-    res.json(response);
+    res.json({ card: cardToFrontend(card), ...(event ? { event: eventToFrontend(event) } : {}) });
   } catch (err) { next(err); }
 });
 
@@ -195,68 +190,37 @@ router.patch('/:id/move', async (req: Request, res: Response, next: NextFunction
 });
 
 // ─── POST /cards/:id/link-event ───────────────────────────────────────────────
-// Phase 7: atomically create a CalendarEvent linked to this card.
-// Uses a DB transaction so both writes succeed or neither does.
+// Create both directions atomically while holding a lock on the card.
 
 router.post('/:id/link-event', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user!.sub;
     const body = linkEventSchema.parse(req.body);
 
-    const card = await prisma.kanbanCard.findFirst({ where: { id: req.params.id, userId } });
-    if (!card) return next(createError('Card not found.', 404, 'NOT_FOUND'));
-
-    if (card.linkedEventId) {
-      return next(createError('Card is already linked to an event.', 409, 'ALREADY_LINKED'));
-    }
-
-    // Resolve calendar — use provided calendarId or fall back to first calendar
-    let calendarId = body.calendarId;
-    if (!calendarId) {
-      const firstCal = await prisma.calendarSource.findFirst({ where: { userId }, orderBy: { createdAt: 'asc' } });
-      if (!firstCal) return next(createError('No calendar found. Create a calendar first.', 404, 'NOT_FOUND'));
-      calendarId = firstCal.id;
-    } else {
-      const cal = await prisma.calendarSource.findFirst({ where: { id: calendarId, userId } });
-      if (!cal) return next(createError('Calendar not found.', 404, 'NOT_FOUND'));
-    }
-
-    const day       = card.dueDate ?? new Date().toISOString().split('T')[0];
-    const timeZone  = body.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC';
-    const start     = body.start ?? `${day}T09:00`;
-    const end       = body.end   ?? `${day}T10:00`;
-    const title     = body.title ?? card.title;
-
-    // Atomic transaction: create event + update card
-    const [event, updatedCard] = await prisma.$transaction([
-      prisma.calendarEvent.create({
-        data: {
-          userId,
-          calendarId,
-          title,
-          start,
-          end,
-          allDay: body.allDay ?? false,
-          timeZone,
-          recurrence: { freq: 'none', interval: 1 },
-          reminderMinutes: null,
-          linkedCardId: card.id,
-        },
-      }),
-      prisma.kanbanCard.update({
-        where: { id: card.id },
-        data: { linkedEventId: undefined }, // will be set after we have event.id — see below
-      }),
-    ]);
-
-    // Second update now that we have event.id (Prisma transactions don't support forward references)
-    const finalCard = await prisma.kanbanCard.update({
-      where: { id: card.id },
-      data: { linkedEventId: event.id },
+    const { card, event } = await crossLinkTransaction(async (tx) => {
+      const card = await lockCard(tx, req.params.id, userId);
+      if (!card) throw createError('Card not found.', 404, 'NOT_FOUND');
+      if (card.linkedEventId) throw createError('Card is already linked to an event.', 409, 'ALREADY_LINKED');
+      const cal = body.calendarId
+        ? await tx.calendarSource.findFirst({ where: { id: body.calendarId, userId } })
+        : await tx.calendarSource.findFirst({ where: { userId }, orderBy: { createdAt: 'asc' } });
+      if (!cal) throw createError('Calendar not found.', 404, 'NOT_FOUND');
+      const day = card.dueDate ?? new Date().toISOString().split('T')[0];
+      const event = await tx.calendarEvent.create({ data: {
+        userId, calendarId: cal.id, title: body.title ?? card.title,
+        start: body.start ?? `${day}T09:00`, end: body.end ?? `${day}T10:00`,
+        allDay: body.allDay ?? false, timeZone: body.timeZone ?? 'UTC',
+        recurrence: { freq: 'none', interval: 1 }, reminderMinutes: null, linkedCardId: card.id,
+      } });
+      const updated = await tx.kanbanCard.update({ where: { id: card.id }, data: { linkedEventId: event.id } });
+      return { card: updated, event };
     });
-
-    res.status(201).json({ card: cardToFrontend(finalCard), event: eventToFrontend(event) });
-  } catch (err) { next(err); }
+    res.status(201).json({ card: cardToFrontend(card), event: eventToFrontend(event) });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')
+      return next(createError('Card is already linked to an event.', 409, 'ALREADY_LINKED'));
+    next(err);
+  }
 });
 
 // ─── DELETE /cards/:id/link-event ─────────────────────────────────────────────
@@ -268,31 +232,24 @@ router.delete('/:id/link-event', async (req: Request, res: Response, next: NextF
     const userId = req.user!.sub;
     const deleteEvent = req.query.deleteEvent === 'true';
 
-    const card = await prisma.kanbanCard.findFirst({ where: { id: req.params.id, userId } });
-    if (!card) return next(createError('Card not found.', 404, 'NOT_FOUND'));
-
-    const eventId = card.linkedEventId;
-    if (!eventId) {
-      return next(createError('Card has no linked event.', 404, 'NOT_FOUND'));
-    }
-
-    if (deleteEvent) {
-      // Delete the event (card FK clears automatically via the update below)
-      await prisma.$transaction([
-        prisma.calendarEvent.delete({ where: { id: eventId } }),
-        prisma.kanbanCard.update({ where: { id: card.id }, data: { linkedEventId: null } }),
-      ]);
-      const updatedCard = await prisma.kanbanCard.findFirst({ where: { id: card.id } });
-      return res.json({ card: cardToFrontend(updatedCard) });
-    }
-
-    // Just clear both FK fields — leave the event alive
-    const [updatedEvent, updatedCard] = await prisma.$transaction([
-      prisma.calendarEvent.update({ where: { id: eventId }, data: { linkedCardId: null } }),
-      prisma.kanbanCard.update({ where: { id: card.id }, data: { linkedEventId: null } }),
-    ]);
-
-    res.json({ card: cardToFrontend(updatedCard), event: eventToFrontend(updatedEvent) });
+    const { card, event, deletedEventId } = await crossLinkTransaction(async (tx) => {
+      const card = await lockCard(tx, req.params.id, userId);
+      if (!card) throw createError('Card not found.', 404, 'NOT_FOUND');
+      if (!card.linkedEventId) throw createError('Card has no linked event.', 404, 'NOT_FOUND');
+      const linked = await tx.calendarEvent.findFirst({ where: {
+        id: card.linkedEventId, userId, linkedCardId: card.id,
+      } });
+      if (!linked) throw createError('Card link is inconsistent.', 409, 'LINK_INCONSISTENT');
+      const updated = await tx.kanbanCard.update({ where: { id: card.id }, data: { linkedEventId: null } });
+      if (deleteEvent) {
+        await tx.calendarEvent.delete({ where: { id: linked.id } });
+        return { card: updated, event: null, deletedEventId: linked.id };
+      }
+      const event = await tx.calendarEvent.update({ where: { id: linked.id }, data: { linkedCardId: null } });
+      return { card: updated, event, deletedEventId: null };
+    });
+    res.json({ card: cardToFrontend(card), ...(event ? { event: eventToFrontend(event) } : {}),
+      ...(deletedEventId ? { deletedEventId } : {}) });
   } catch (err) { next(err); }
 });
 
@@ -301,19 +258,14 @@ router.delete('/:id/link-event', async (req: Request, res: Response, next: NextF
 router.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user!.sub;
-    const existing = await prisma.kanbanCard.findFirst({ where: { id: req.params.id, userId } });
-    if (!existing) return next(createError('Card not found.', 404, 'NOT_FOUND'));
-
-    // If this card has a linked event, clear the event's FK before deleting the card
-    if (existing.linkedEventId) {
-      await prisma.calendarEvent.updateMany({
-        where: { id: existing.linkedEventId, userId },
-        data: { linkedCardId: null },
-      });
-    }
-
-    await prisma.kanbanCard.delete({ where: { id: req.params.id } });
-    res.status(204).send();
+    const events = await crossLinkTransaction(async (tx) => {
+      const existing = await lockCard(tx, req.params.id, userId);
+      if (!existing) throw createError('Card not found.', 404, 'NOT_FOUND');
+      const events = await detachEventsForCards(tx, userId, [existing.id]);
+      await tx.kanbanCard.delete({ where: { id: existing.id } });
+      return events;
+    });
+    res.json({ deletedCardId: req.params.id, events: events.map(eventToFrontend) });
   } catch (err) { next(err); }
 });
 

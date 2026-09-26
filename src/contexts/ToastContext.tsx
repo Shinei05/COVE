@@ -25,6 +25,7 @@ export interface Toast {
   title: string;
   message?: string;
   duration?: number; // ms — default 4000, 0 = persistent
+  action?: { label: string; onClick: () => void };
 }
 
 interface ToastContextValue {
@@ -147,6 +148,12 @@ function ToastItem({ toast, onDismiss }: ToastItemProps) {
         {toast.message && (
           <p className="mt-0.5 text-[12.5px] text-gray-500">{toast.message}</p>
         )}
+        {toast.action && (
+          <button type="button" onClick={toast.action.onClick}
+            className="mt-2 text-[12.5px] font-semibold text-gray-700 underline underline-offset-2 hover:text-gray-900">
+            {toast.action.label}
+          </button>
+        )}
       </div>
 
       {/* Close */}
@@ -173,7 +180,7 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
   return (
     <div
       aria-label="Notifications"
-      className="pointer-events-none fixed right-4 top-4 z-[9999] flex flex-col items-end gap-2.5"
+      className="pointer-events-none fixed right-4 top-4 z-[10001] flex flex-col items-end gap-2.5"
     >
       {toasts.map((t) => (
         <div key={t.id} className="pointer-events-auto">

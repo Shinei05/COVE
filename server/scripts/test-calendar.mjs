@@ -76,12 +76,12 @@ async function run() {
   // ── 8. Delete event ───────────────────────────────────────────────────────
   console.log('\n── DELETE /events/:id ───────────────────────');
   const delEvRes = await fetch(`${BASE}/events/${event.id}`, { method: 'DELETE', headers: auth });
-  console.log('Status:', delEvRes.status, '(expected 204)');
+  console.log('Status:', delEvRes.status, '(expected 200)');
 
   // ── 9. Delete calendar ────────────────────────────────────────────────────
   console.log('\n── DELETE /calendars/:id ────────────────────');
   const delCalRes = await fetch(`${BASE}/calendars/${calendar.id}`, { method: 'DELETE', headers: auth });
-  console.log('Status:', delCalRes.status, '(expected 204)');
+  console.log('Status:', delCalRes.status, '(expected 200)');
 
   console.log('\n✅  All Phase 2 smoke tests passed.\n');
 }

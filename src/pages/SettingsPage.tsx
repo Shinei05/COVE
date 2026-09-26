@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { CheckIcon } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { CheckIcon, Loader2Icon, SparklesIcon, WifiIcon, WifiOffIcon } from 'lucide-react';
 import type { ThemeId } from '../types/account';
 import { THEMES } from '../data/themes';
 import { useSession } from '../contexts/SessionContext';
+import { useToast } from '../contexts/ToastContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Panel } from '../components/ui/Panel';
@@ -13,25 +14,82 @@ import { Select } from '../components/ui/Select';
 import { Avatar } from '../components/ui/Avatar';
 import { TIME_ZONES, zoneCity } from '../utils/date';
 import { cn } from '../utils/cn';
+import { useAi } from '../contexts/AiContext';
+import { Switch } from '../components/ui/Switch';
+import { listModels, testConnection } from '../lib/ollamaClient';
 
 export function SettingsPage() {
   const { user, updateProfile, changePassword } = useSession();
   const { theme, setTheme } = useTheme();
+  const { success, error: toastError } = useToast();
 
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
-  const [profileSaved, setProfileSaved] = useState(false);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [passwordMessage, setPasswordMessage] = useState<{ok: boolean;text: string;} | null>(null);
+
+  // ── AI settings state ─────────────────────────────────────────────────────
+  const { config: aiConfig, saveConfig: saveAiConfig } = useAi();
+  const [aiEnabled, setAiEnabled] = useState(aiConfig.enabled);
+  const [aiUrl, setAiUrl] = useState(aiConfig.ollamaUrl);
+  const [aiModel, setAiModel] = useState(aiConfig.ollamaModel);
+  const [aiModels, setAiModels] = useState<string[]>([]);
+  const [aiTesting, setAiTesting] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState<{ok: boolean; message: string} | null>(null);
+  const [aiModelsLoading, setAiModelsLoading] = useState(false);
+
+  // Sync local state when config loads from server
+  useEffect(() => {
+    setAiEnabled(aiConfig.enabled);
+    setAiUrl(aiConfig.ollamaUrl);
+    setAiModel(aiConfig.ollamaModel);
+  }, [aiConfig]);
+
+  // Auto-fetch models when URL changes and AI is enabled
+  const fetchModels = useCallback(async (url: string) => {
+    if (!url) return;
+    setAiModelsLoading(true);
+    try {
+      const models = await listModels(url);
+      setAiModels(models);
+      if (models.length > 0 && !models.includes(aiModel)) {
+        setAiModel(models[0]);
+      }
+    } catch {
+      setAiModels([]);
+    } finally {
+      setAiModelsLoading(false);
+    }
+  }, [aiModel]);
+
+  useEffect(() => {
+    if (aiEnabled && aiUrl) fetchModels(aiUrl);
+  }, [aiEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleAiTest = async () => {
+    setAiTesting(true);
+    setAiTestResult(null);
+    const result = await testConnection(aiUrl);
+    if (result.ok) {
+      setAiModels(result.models);
+      setAiTestResult({ ok: true, message: `Connected! ${result.models.length} model${result.models.length !== 1 ? 's' : ''} available.` });
+    } else {
+      setAiTestResult({ ok: false, message: result.error });
+    }
+    setAiTesting(false);
+  };
+
+  const handleAiSave = async () => {
+    try { await saveAiConfig({ enabled: aiEnabled, ollamaUrl: aiUrl, ollamaModel: aiModel }); }
+    catch { /* AiProvider reports the failure. */ }
+  };
 
   if (!user) return null;
 
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     await updateProfile({ name: name.trim() || user.name, email: email.trim() || user.email });
-    setProfileSaved(true);
-    window.setTimeout(() => setProfileSaved(false), 2400);
   };
 
   const savePassword = async (e: React.FormEvent) => {
@@ -52,7 +110,7 @@ export function SettingsPage() {
 
 
   return (
-    <div className="mx-auto w-full max-w-[860px]">
+    <div className="mx-auto w-full max-w-[860px] pb-16">
       <PageHeader title="Settings" description="Your profile, password and the look of the app." />
 
       <div className="flex flex-col gap-4">
@@ -106,11 +164,6 @@ export function SettingsPage() {
               <Button type="submit" variant="primary" size="sm">
                 Save profile
               </Button>
-              {profileSaved &&
-              <span role="status" className="text-[12.5px] font-medium text-ok">
-                  Profile saved.
-                </span>
-              }
             </div>
           </form>
         </Panel>
@@ -183,7 +236,11 @@ export function SettingsPage() {
                     key={option.id}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => setTheme(option.id as ThemeId)}
+                    onClick={() => {
+                      if (active) return;
+                      if (setTheme(option.id as ThemeId)) success('Theme saved');
+                      else toastError('Theme not saved', 'Your browser blocked preference storage.');
+                    }}
                     className={cn(
                       'rounded-xl border p-3 text-left transition-colors duration-150 ease-out',
                       active ?
@@ -223,6 +280,100 @@ export function SettingsPage() {
               </div>
             </div>
           )}
+        </Panel>
+
+        <Panel>
+          <div className="flex items-center gap-2.5 mb-1">
+            <SparklesIcon className="h-4 w-4 text-accent" />
+            <h2 className="text-[14px] font-semibold text-ink">AI Integration</h2>
+          </div>
+          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+            Connect a local AI model via Ollama to create events, tasks, notes, and bookmarks with natural language.
+          </p>
+
+          <div className="mt-4 flex flex-col gap-4">
+            <Switch
+              checked={aiEnabled}
+              onChange={setAiEnabled}
+              label="Enable AI assistant"
+              description="Opens with Ctrl+K or the floating button."
+            />
+
+            {aiEnabled && (
+              <>
+                <Field label="Ollama endpoint" htmlFor="settings-ai-url">
+                  <div className="flex gap-2">
+                    <Input
+                      id="settings-ai-url"
+                      value={aiUrl}
+                      placeholder="http://localhost:11434"
+                      onChange={(e) => setAiUrl(e.target.value)}
+                    />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={aiTesting || !aiUrl}
+                      onClick={handleAiTest}
+                      className="shrink-0"
+                    >
+                      {aiTesting ? (
+                        <Loader2Icon className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <WifiIcon className="h-3.5 w-3.5" />
+                      )}
+                      Test
+                    </Button>
+                  </div>
+                  {aiTestResult && (
+                    <p className={cn(
+                      'mt-1.5 text-[12px] font-medium',
+                      aiTestResult.ok ? 'text-ok' : 'text-danger'
+                    )}>
+                      {aiTestResult.ok ? '✓' : '✗'} {aiTestResult.message}
+                    </p>
+                  )}
+                </Field>
+
+                <Field label="Model" htmlFor="settings-ai-model">
+                  {aiModelsLoading ? (
+                    <div className="flex items-center gap-2 h-10 px-3 text-[13px] text-ink-muted">
+                      <Loader2Icon className="h-3.5 w-3.5 animate-spin" />
+                      Loading models…
+                    </div>
+                  ) : aiModels.length > 0 ? (
+                    <Select
+                      id="settings-ai-model"
+                      value={aiModel}
+                      onChange={(e) => setAiModel(e.target.value)}
+                    >
+                      {aiModels.map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                    </Select>
+                  ) : (
+                    <p className="flex items-center gap-2 h-10 px-3 text-[12.5px] text-ink-muted">
+                      <WifiOffIcon className="h-3.5 w-3.5" />
+                      No models found. Test the connection first.
+                    </p>
+                  )}
+                </Field>
+
+                <div className="rounded-lg bg-sunken px-3 py-2.5">
+                  <p className="text-[11.5px] leading-relaxed text-ink-muted">
+                    <strong className="text-ink-subtle">Tip:</strong> Ollama must be running with{' '}
+                    <code className="rounded bg-surface px-1 py-0.5 text-[11px] font-mono">OLLAMA_ORIGINS=*</code>{' '}
+                    to allow browser access. Set this as an environment variable before starting Ollama.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <Button variant="primary" size="sm" onClick={handleAiSave}>
+                    Save AI settings
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
         </Panel>
       </div>
     </div>);

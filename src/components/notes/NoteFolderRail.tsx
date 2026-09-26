@@ -1,4 +1,3 @@
-import React from 'react';
 import { FolderIcon, LayersIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import type { Note, NoteFolder } from '../../types/notes';
 import { Menu } from '../ui/Menu';

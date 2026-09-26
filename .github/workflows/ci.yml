@@ -14,8 +14,23 @@ env:
 jobs:
   # ── 1. Type-check & build ──────────────────────────────────────────────────
   build:
-    name: Build & type-check
+    name: Build, type-check & API tests
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: cove_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d cove_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Checkout
@@ -32,8 +47,14 @@ jobs:
       - name: Install frontend deps
         run: npm ci
 
-      - name: Vite build (type-check + bundle)
-        run: npx vite build
+      - name: TypeScript check (frontend)
+        run: npm run typecheck
+
+      - name: Workspace reliability tests
+        run: npm test
+
+      - name: Vite production bundle
+        run: npm run build
 
       # ── Backend ─────────────────────────────────────────────────────────────
       - name: Set up Node (server)
@@ -53,11 +74,25 @@ jobs:
 
       - name: TypeScript check (server)
         working-directory: server
-        run: npx tsc --noEmit
+        run: npm run typecheck
+
+      - name: Test database safety guards
+        working-directory: server
+        run: npm run test:safety
+
+      - name: Test protected-note authorization
+        working-directory: server
+        run: npm run test:note-access
+
+      - name: Isolated API integration tests
+        working-directory: server
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/cove_test
+        run: npm run test:integration
 
   # ── 2. Migrate & deploy (main branch only) ─────────────────────────────────
   deploy:
-    name: Migrate & deploy
+    name: Apply production migrations (hosting not configured)
     needs: build
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
@@ -98,7 +133,7 @@ jobs:
       #   Railway: Use the Railway GitHub integration (no extra step needed).
       #   Render:  Use the Render deploy hook URL stored as a secret.
       #   Fly.io:  run: flyctl deploy --remote-only
-      - name: Deploy application
-        run: echo "🚀 Add your hosting provider deploy step here."
+      - name: Hosting deployment not configured
+        run: echo "Migrations applied. No application deployment is configured in this workflow."
         # Example for Render:
         # run: curl -s "${{ secrets.RENDER_DEPLOY_HOOK }}"

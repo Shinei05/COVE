@@ -123,6 +123,7 @@ export const TIME_ZONES = [
 'Asia/Dubai',
 'Asia/Kolkata',
 'Asia/Singapore',
+'Asia/Shanghai',
 'Asia/Tokyo',
 'Australia/Sydney',
 'UTC'];

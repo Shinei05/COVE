@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { addMinutes, format } from 'date-fns';
-import { LinkIcon, Trash2Icon } from 'lucide-react';
+import { CheckIcon, LinkIcon, Trash2Icon } from 'lucide-react';
 import type { CalendarEvent, RecurrenceFreq, RecurrenceUnit } from '../../types/calendar';
 import { useWorkspace, type NewEvent } from '../../contexts/WorkspaceContext';
 import { Modal } from '../ui/Modal';
@@ -11,6 +11,8 @@ import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
 import { REMINDER_CHOICES, TIME_ZONES, splitDateTime, zoneCity } from '../../utils/date';
 import { cn } from '../../utils/cn';
+import { useAsyncTask } from '../../utils/useAsyncTask';
+import { DEFAULT_EVENT_COLOR, EVENT_COLOR_OPTIONS } from '../../utils/eventColor';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -35,6 +37,7 @@ interface FormState {
   weekdays: number[];
   until: string;
   reminderMinutes: number | null;
+  color: string;
   location: string;
   notes: string;
   linkedCardId: string;
@@ -54,6 +57,7 @@ function blankForm(start: Date, calendarId: string, zone: string): FormState {
     weekdays: [start.getDay()],
     until: '',
     reminderMinutes: 10,
+    color: DEFAULT_EVENT_COLOR,
     location: '',
     notes: '',
     linkedCardId: ''
@@ -78,6 +82,7 @@ function formFromEvent(event: CalendarEvent): FormState {
     [new Date(`${start.date}T${start.time}`).getDay()],
     until: event.recurrence.until ?? '',
     reminderMinutes: event.reminderMinutes,
+    color: event.color ?? DEFAULT_EVENT_COLOR,
     location: event.location ?? '',
     notes: event.notes ?? '',
     linkedCardId: event.linkedCardId ?? ''
@@ -90,6 +95,7 @@ export function EventDialog({ open, event, defaultStart, defaultZone, onClose }:
   blankForm(defaultStart, calendars[0]?.id ?? '', defaultZone)
   );
   const [error, setError] = useState('');
+  const task = useAsyncTask();
 
   useEffect(() => {
     if (!open) return;
@@ -135,20 +141,23 @@ export function EventDialog({ open, event, defaultStart, defaultZone, onClose }:
         until: form.until || null
       },
       reminderMinutes: form.reminderMinutes,
+      color: form.color,
       linkedCardId: form.linkedCardId || null
     };
 
-    if (event) {
-      updateEvent(event.id, draft);
-    } else {
-      createEvent(draft);
-    }
-    onClose();
+    void task.run(async () => {
+      if (event) await updateEvent(event.id, draft);
+      else await createEvent(draft);
+      onClose();
+    });
   };
 
   const remove = () => {
-    if (event) deleteEvent(event.id);
-    onClose();
+    if (!event) return;
+    void task.run(async () => {
+      await deleteEvent(event.id);
+      onClose();
+    });
   };
 
   const linkableCards = cards.filter((c) => !c.linkedEventId || c.linkedEventId === event?.id);
@@ -156,27 +165,28 @@ export function EventDialog({ open, event, defaultStart, defaultZone, onClose }:
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => { if (!task.busy) onClose(); }}
       title={event ? 'Edit event' : 'New event'}
       description={event ? 'Changes apply to every occurrence in the series.' : undefined}
       footer={
       <>
           {event &&
-        <Button variant="danger" size="sm" onClick={remove} className="mr-auto">
+        <Button variant="danger" size="sm" onClick={remove} disabled={task.busy} className="mr-auto">
               <Trash2Icon className="h-3.5 w-3.5" />
               Delete
             </Button>
         }
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" size="sm" onClick={onClose} disabled={task.busy}>
             Cancel
           </Button>
-          <Button variant="primary" size="sm" onClick={save}>
+          <Button variant="primary" size="sm" onClick={save} disabled={task.busy}>
             {event ? 'Save changes' : 'Create event'}
           </Button>
         </>
       }>
       
-      <div className="flex flex-col gap-4">
+      <fieldset disabled={task.busy} className="flex flex-col gap-4">
+        {task.error && <p role="alert" className="text-danger">{task.error}</p>}
         <Field label="Title" htmlFor="event-title">
           <Input
             id="event-title"
@@ -193,11 +203,14 @@ export function EventDialog({ open, event, defaultStart, defaultZone, onClose }:
               id="event-calendar"
               value={form.calendarId}
               onChange={(e) => set('calendarId', e.target.value)}>
-              
-              {calendars.map((calendar) =>
-              <option key={calendar.id} value={calendar.id}>
-                  {calendar.name}
-                </option>
+              {calendars.length === 0 ? (
+                <option value="" disabled>No calendars available</option>
+              ) : (
+                calendars.map((calendar) => (
+                  <option key={calendar.id} value={calendar.id}>
+                    {calendar.name}
+                  </option>
+                ))
               )}
             </Select>
           </Field>
@@ -260,18 +273,27 @@ export function EventDialog({ open, event, defaultStart, defaultZone, onClose }:
                 <option value="custom">Custom</option>
               </Select>
             </Field>
-
-            {form.freq !== 'none' &&
-            <Field label="Ends on" htmlFor="event-until" hint="Leave empty to repeat indefinitely.">
-                <Input
-                id="event-until"
-                type="date"
-                value={form.until}
-                onChange={(e) => set('until', e.target.value)} />
-              
-              </Field>
-            }
+            <div className="min-w-0">
+              <p id="event-color-label" className="mb-1.5 text-[12px] font-medium text-ink-muted">Color</p>
+              <div role="group" aria-labelledby="event-color-label" className="flex flex-wrap items-center gap-1.5">
+                {EVENT_COLOR_OPTIONS.map((choice) => <button key={choice.value} type="button"
+                  aria-label={`${choice.name} event color`} aria-pressed={form.color === choice.value}
+                  title={choice.name} onClick={() => set('color', choice.value)}
+                  className={cn('grid h-8 w-8 place-items-center rounded-full border-2 border-surface shadow-sm outline-offset-2 transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
+                    form.color === choice.value && 'ring-2 ring-ink')}
+                  style={{ backgroundColor: choice.value }}>
+                  {form.color === choice.value && <CheckIcon className="h-4 w-4 text-white" strokeWidth={3} aria-hidden="true" />}
+                </button>)}
+              </div>
+            </div>
           </div>
+
+          {form.freq !== 'none' &&
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            <Field label="Ends on" htmlFor="event-until" hint="Leave empty to repeat indefinitely.">
+              <Input id="event-until" type="date" value={form.until} onChange={(e) => set('until', e.target.value)} />
+            </Field>
+          </div>}
 
           {form.freq === 'weekly' &&
           <div className="mt-3">
@@ -402,7 +424,7 @@ export function EventDialog({ open, event, defaultStart, defaultZone, onClose }:
             {error}
           </p>
         }
-      </div>
+      </fieldset>
     </Modal>);
 
 }

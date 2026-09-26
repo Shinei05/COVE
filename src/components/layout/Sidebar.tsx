@@ -1,4 +1,3 @@
-import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   BookmarkIcon,
@@ -36,7 +35,7 @@ cn(
 
 export function Sidebar({ onNavigate }: {onNavigate?: () => void;}) {
   const { user, signOut } = useSession();
-  const { success } = useToast();
+  const { success, error } = useToast();
   const { confirm } = useConfirm();
 
   const handleSignOut = async () => {
@@ -48,9 +47,12 @@ export function Sidebar({ onNavigate }: {onNavigate?: () => void;}) {
       cancelLabel: 'Cancel',
     });
     if (!ok) return;
-    success('Signed out', 'See you next time!');
-    // Small delay so the toast is visible before the screen clears
-    setTimeout(signOut, 600);
+    try {
+      await signOut();
+      success('Signed out', 'See you next time!');
+    } catch {
+      error('Not signed out', 'Some changes could not be confirmed. Review the workspace errors and retry unsaved notes before signing out.');
+    }
   };
 
   return (

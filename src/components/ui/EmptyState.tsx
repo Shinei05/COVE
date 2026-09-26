@@ -1,8 +1,8 @@
 import React from "react";
 import { cn } from "../../utils/cn";
-import { BoxIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 export interface EmptyStateProps {
-  icon: BoxIcon;
+  icon: LucideIcon;
   title: string;
   body: string;
   action?: React.ReactNode;

@@ -35,10 +35,18 @@ const patchGroupSchema = z.object({
 router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user!.sub;
-    const groups = await prisma.bookmarkGroup.findMany({
+    let groups = await prisma.bookmarkGroup.findMany({
       where: { userId },
       orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
     });
+
+    if (groups.length === 0) {
+      const defaultGroup = await prisma.bookmarkGroup.create({
+        data: { userId, name: 'Reading list', position: 0 },
+      });
+      groups = [defaultGroup];
+    }
+
     res.json({ groups: groups.map(toFrontend) });
   } catch (err) {
     next(err);

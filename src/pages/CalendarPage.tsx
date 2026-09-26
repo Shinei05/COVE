@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { addDays, addMonths, endOfDay, startOfDay } from 'date-fns';
 import type { CalendarEvent, CalendarViewMode, EventOccurrence } from '../types/calendar';
 import { useWorkspace } from '../contexts/WorkspaceContext';
@@ -96,7 +96,6 @@ export function CalendarPage() {
               anchor={anchor}
               weekStartsOn={weekStartsOn}
               occurrences={occurrences}
-              calendars={calendars}
               onOpenEvent={openEvent}
               onCreateAt={createAt}
               onReschedule={rescheduleEvent} /> :
@@ -105,7 +104,6 @@ export function CalendarPage() {
             <TimeGridView
               days={days}
               occurrences={occurrences}
-              calendars={calendars}
               onOpenEvent={openEvent}
               onCreateAt={createAt}
               onReschedule={rescheduleEvent} />

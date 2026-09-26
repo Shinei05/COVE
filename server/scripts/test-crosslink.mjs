@@ -160,7 +160,7 @@ async function run() {
   const delEventRes = await fetch(`${BASE}/events/${reLinkedEvent.id}`, {
     method: 'DELETE', headers: H,
   });
-  delEventRes.status === 204 ? ok('DELETE /events/:id → 204') : fail('DELETE /events/:id', delEventRes.status);
+  delEventRes.status === 200 ? ok('DELETE /events/:id → 200 with unlinked card') : fail('DELETE /events/:id', delEventRes.status);
 
   // Card's linkedEventId should now be null
   const finalCards = await j(await fetch(`${BASE}/cards?boardId=${board.id}`, { headers: H }));

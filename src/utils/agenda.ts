@@ -2,6 +2,7 @@ import { addDays, differenceInCalendarDays, endOfDay, format, parseISO, startOfD
 import type { CalendarEvent, CalendarSource } from '../types/calendar';
 import type { Board, KanbanCard } from '../types/kanban';
 import { expandOccurrences, formatTime } from './date';
+import { eventColor } from './eventColor';
 
 export interface AgendaItem {
   id: string;
@@ -61,7 +62,7 @@ export function buildAgenda({
     timeLabel: formatTime(occ.start),
     dayLabel: dayLabelFor(occ.start),
     source: calendars.find((c) => c.id === occ.event.calendarId)?.name ?? 'Calendar',
-    color: calendars.find((c) => c.id === occ.event.calendarId)?.color ?? '#2563c9',
+    color: eventColor(occ.event),
     overdue: false,
     today: differenceInCalendarDays(occ.start, now) === 0,
     href: '/calendar'

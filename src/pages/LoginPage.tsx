@@ -1,14 +1,12 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, ShellIcon } from 'lucide-react';
 import { useSession } from '../contexts/SessionContext';
-import { useToast } from '../contexts/ToastContext';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 
 export function LoginPage() {
   const { signIn, signUp } = useSession();
-  const { success, error: toastError } = useToast();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -27,14 +25,6 @@ export function LoginPage() {
     setSubmitting(false);
     if (!result.ok) {
       setError(result.message);
-      toastError(mode === 'signin' ? 'Sign in failed' : 'Sign up failed', result.message);
-    } else {
-      if (mode === 'signin') {
-        const firstName = (name || email).split(/[\s@]/)[0];
-        success('Welcome back!', `Good to see you, ${firstName}.`);
-      } else {
-        success('Account created', "Welcome to Cove! Let's get you set up.");
-      }
     }
   };
 

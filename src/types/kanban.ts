@@ -18,6 +18,7 @@ export interface CardAttachment {
 }
 
 export interface KanbanCard {
+  position?: number;
   id: string;
   boardId: string;
   columnId: string;

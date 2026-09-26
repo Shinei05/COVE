@@ -7,6 +7,10 @@
   "scripts": {
     "dev": "nodemon",
     "build": "tsc --project tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "test:safety": "node --test tests/database-safety.test.mjs",
+    "test:note-access": "npm run build && node --test tests/note-access.test.mjs",
+    "test:integration": "npm run build && node --test tests/api.test.mjs",
     "start": "node dist/index.js",
     "migrate:dev": "dotenv -e .env -- npx prisma migrate dev",
     "migrate:deploy": "dotenv -e .env -- npx prisma migrate deploy",

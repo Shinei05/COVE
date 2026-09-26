@@ -1,4 +1,3 @@
-import React from 'react';
 import { ChevronLeftIcon, ChevronRightIcon, GlobeIcon, PlusIcon } from 'lucide-react';
 import { format } from 'date-fns';
 import type { CalendarViewMode } from '../../types/calendar';

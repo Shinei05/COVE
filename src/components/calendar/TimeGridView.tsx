@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { format, isSameDay, isToday } from 'date-fns';
 import { RepeatIcon } from 'lucide-react';
-import type { CalendarSource, EventOccurrence } from '../../types/calendar';
+import type { EventOccurrence } from '../../types/calendar';
 import { HOUR_HEIGHT, formatTime, minutesIntoDay } from '../../utils/date';
 import { cn } from '../../utils/cn';
+import { eventColor } from '../../utils/eventColor';
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 
@@ -52,7 +53,6 @@ function placeDay(occs: EventOccurrence[]): Placed[] {
 export interface TimeGridViewProps {
   days: Date[];
   occurrences: EventOccurrence[];
-  calendars: CalendarSource[];
   onOpenEvent: (occ: EventOccurrence) => void;
   onCreateAt: (date: Date) => void;
   onReschedule: (eventId: string, nextStart: Date) => void;
@@ -61,7 +61,6 @@ export interface TimeGridViewProps {
 export function TimeGridView({
   days,
   occurrences,
-  calendars,
   onOpenEvent,
   onCreateAt,
   onReschedule
@@ -83,9 +82,6 @@ export function TimeGridView({
     () => days.map((day) => placeDay(occurrences.filter((occ) => isSameDay(occ.start, day)))),
     [days, occurrences]
   );
-
-  const colorOf = (calendarId: string) =>
-  calendars.find((c) => c.id === calendarId)?.color ?? 'var(--cove-accent)';
 
   const handleDrop = (event: React.DragEvent<HTMLDivElement>, day: Date) => {
     event.preventDefault();
@@ -191,7 +187,7 @@ export function TimeGridView({
                 (occ.end.getTime() - occ.start.getTime()) / 60000
               );
               const height = minutes / 60 * HOUR_HEIGHT - 3;
-              const color = colorOf(occ.event.calendarId);
+              const color = eventColor(occ.event);
               const width = 100 / lanes;
               return (
                 <div

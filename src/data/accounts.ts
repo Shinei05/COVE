@@ -6,14 +6,14 @@ export const demoUser: User = {
   id: 'usr_alex',
   name: 'Alex Rivera',
   email: 'alex@cove.app',
-  password: 'covedemo',
   avatarInitials: 'AR',
   timeZone: LOCAL_ZONE,
   weekStartsOn: 1,
   onboarded: true
 };
 
-export const DEMO_CREDENTIALS = { email: demoUser.email, password: demoUser.password };
+// Legacy demo fixture only; real authentication uses the server.
+export const DEMO_CREDENTIALS = { email: demoUser.email, password: 'covedemo' };
 
 export function initialsFrom(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);

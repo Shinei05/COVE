@@ -4,10 +4,13 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import type { User } from '../types/account';
 import { api, token as tokenStore, ApiError } from '../lib/api';
+import { clearAiChat } from '../lib/aiChatHistory';
+import { useToast } from './ToastContext';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -59,7 +62,8 @@ interface SessionValue {
   needsOnboarding: boolean;
   signIn: (email: string, password: string) => Promise<AuthResult>;
   signUp: (name: string, email: string, password: string) => Promise<AuthResult>;
-  signOut: () => void;
+  signOut: () => Promise<void>;
+  registerBeforeSignOut: (handler: () => Promise<void>) => () => void;
   completeOnboarding: () => Promise<void>;
   updateProfile: (
     patch: Partial<Pick<User, 'name' | 'email' | 'timeZone' | 'weekStartsOn'>>
@@ -74,6 +78,12 @@ const SessionContext = createContext<SessionValue | null>(null);
 // ---------------------------------------------------------------------------
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
+  const { success, error: toastError } = useToast();
+  const beforeSignOut = useRef<(() => Promise<void>) | null>(null);
+  const registerBeforeSignOut = useCallback((handler: () => Promise<void>) => {
+    beforeSignOut.current = handler;
+    return () => { if (beforeSignOut.current === handler) beforeSignOut.current = null; };
+  }, []);
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true); // true until first /auth/me resolves
 
@@ -87,7 +97,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     api
       .get<{ user: ServerUser }>('/auth/me')
       .then(({ user: u }) => setUser(toUser(u)))
-      .catch(() => tokenStore.clear()) // expired / invalid — clear it
+      .catch(() => { tokenStore.clear(); clearAiChat(); }) // expired / invalid — clear it
       .finally(() => setLoading(false));
   }, []);
 
@@ -104,7 +114,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       return { ok: true };
     } catch (err) {
       const msg =
-        err instanceof ApiError ? err.message : 'Sign-in failed. Please try again.';
+        err instanceof ApiError && err.code === 'INVALID_CREDENTIALS' ? 'Invalid credentials' :
+        err instanceof ApiError ? err.issues?.[0]?.message ?? err.message : 'Unable to sign in. Please try again.';
       return { ok: false, message: msg };
     }
   }, []);
@@ -114,16 +125,17 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const signUp = useCallback(
     async (name: string, email: string, password: string): Promise<AuthResult> => {
       try {
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
         const { token, user: u } = await api.post<{ token: string; user: ServerUser }>(
           '/auth/sign-up',
-          { name, email, password }
+          { name, email, password, timeZone }
         );
         tokenStore.set(token);
         setUser(toUser(u));
         return { ok: true };
       } catch (err) {
         const msg =
-          err instanceof ApiError ? err.message : 'Sign-up failed. Please try again.';
+          err instanceof ApiError ? err.issues?.[0]?.message ?? err.message : 'Unable to create your account. Please try again.';
         return { ok: false, message: msg };
       }
     },
@@ -132,7 +144,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   // ── sign-out ─────────────────────────────────────────────────────────────
 
-  const signOut = useCallback(() => {
+  const signOut = useCallback(async () => {
+    await beforeSignOut.current?.();
+    clearAiChat();
     tokenStore.clear();
     setUser(null);
   }, []);
@@ -158,14 +172,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       try {
         const { user: u } = await api.patch<{ user: ServerUser }>('/auth/profile', patch);
         setUser(toUser(u));
+        success('Profile saved');
         return { ok: true };
       } catch (err) {
         const msg =
           err instanceof ApiError ? err.message : 'Profile update failed. Please try again.';
+        toastError('Could not save profile', msg);
         return { ok: false, message: msg };
       }
     },
-    []
+    [success, toastError]
   );
 
   // ── change password ───────────────────────────────────────────────────────
@@ -177,14 +193,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           currentPassword: current,
           newPassword: next,
         });
+        success('Password updated');
         return { ok: true };
       } catch (err) {
         const msg =
           err instanceof ApiError ? err.message : 'Password change failed. Please try again.';
+        toastError('Could not update password', msg);
         return { ok: false, message: msg };
       }
     },
-    []
+    [success, toastError]
   );
 
   // ── context value ─────────────────────────────────────────────────────────
@@ -197,11 +215,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       signIn,
       signUp,
       signOut,
+      registerBeforeSignOut,
       completeOnboarding,
       updateProfile,
       changePassword,
     }),
-    [user, loading, signIn, signUp, signOut, completeOnboarding, updateProfile, changePassword]
+    [user, loading, signIn, signUp, signOut, registerBeforeSignOut, completeOnboarding, updateProfile, changePassword]
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { BookmarkIcon, FolderIcon, LayersIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { useWorkspace } from '../contexts/WorkspaceContext';
+import { useConfirm } from '../contexts/ConfirmContext';
 import { PageHeader } from '../components/layout/PageHeader';
 import { AddBookmarkForm } from '../components/bookmarks/AddBookmarkForm';
 import { BookmarkRow } from '../components/bookmarks/BookmarkRow';
@@ -8,7 +9,6 @@ import { Panel } from '../components/ui/Panel';
 import { Menu } from '../components/ui/Menu';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PromptDialog } from '../components/ui/PromptDialog';
-import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { cn } from '../utils/cn';
 
 export function BookmarksPage() {
@@ -21,12 +21,11 @@ export function BookmarksPage() {
     updateBookmark,
     deleteBookmark
   } = useWorkspace();
+  const { confirm } = useConfirm();
 
   const [group, setGroup] = useState('all');
   const [addingGroup, setAddingGroup] = useState(false);
-  const [deletingGroup, setDeletingGroup] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
 
   const sections = useMemo(() => {
     const wanted = group === 'all' ? bookmarkGroups : bookmarkGroups.filter((g) => g.id === group);
@@ -95,7 +94,14 @@ export function BookmarksPage() {
                 {
                   label: 'Delete group',
                   icon: Trash2Icon,
-                  onSelect: () => setDeletingGroup(item.id),
+                  onSelect: () => { void confirm({
+                    title: 'Delete this group?', message: 'Links inside the group are deleted with it.',
+                    confirmLabel: 'Delete group',
+                    onConfirm: async () => {
+                      await deleteBookmarkGroup(item.id);
+                      if (group === item.id) setGroup('all');
+                    },
+                  }); },
                   destructive: true
                 }]
                 } />
@@ -109,8 +115,8 @@ export function BookmarksPage() {
           <AddBookmarkForm
             groups={bookmarkGroups}
             defaultGroupId={group === 'all' ? bookmarkGroups[0]?.id ?? '' : group}
-            onSave={(groupId, url, title, favicon) => {
-              addBookmark(groupId, url, { title, favicon });
+            onSave={async (groupId, url, title, favicon) => {
+              await addBookmark(groupId, url, { title, favicon });
               setGroup(groupId);
             }} />
           
@@ -149,7 +155,11 @@ export function BookmarksPage() {
                 })
                 }
                 onMove={(groupId) => updateBookmark(bookmark.id, { groupId })}
-                onDelete={() => setDeleting(bookmark.id)} />
+                onDelete={() => { void confirm({
+                  title: 'Delete this link?', message: 'It will be removed from the group.',
+                  confirmLabel: 'Delete link',
+                  onConfirm: () => deleteBookmark(bookmark.id),
+                }); }} />
 
               )}
                   </ul>
@@ -167,8 +177,8 @@ export function BookmarksPage() {
         placeholder="e.g. Recipes"
         submitLabel="Create group"
         onClose={() => setAddingGroup(false)}
-        onSubmit={(name) => {
-          const created = createBookmarkGroup(name);
+        onSubmit={async (name) => {
+          const created = await createBookmarkGroup(name);
           setGroup(created.id);
         }} />
       
@@ -182,9 +192,9 @@ export function BookmarksPage() {
         initialValue={editingBookmark?.title ?? ''}
         initialSecondary={editingBookmark?.note ?? ''}
         onClose={() => setEditing(null)}
-        onSubmit={(title, note) => {
+        onSubmit={async (title, note) => {
           if (!editingBookmark) return;
-          updateBookmark(editingBookmark.id, {
+          await updateBookmark(editingBookmark.id, {
             title,
             note,
             customTitle: title !== editingBookmark.autoTitle
@@ -192,30 +202,6 @@ export function BookmarksPage() {
         }} />
       
 
-      <ConfirmDialog
-        open={Boolean(deleting)}
-        title="Delete this link?"
-        body="It will be removed from the group."
-        confirmLabel="Delete link"
-        onClose={() => setDeleting(null)}
-        onConfirm={() => {
-          if (deleting) deleteBookmark(deleting);
-        }} />
-      
-
-      <ConfirmDialog
-        open={Boolean(deletingGroup)}
-        title="Delete this group?"
-        body="Links inside the group are deleted with it."
-        confirmLabel="Delete group"
-        onClose={() => setDeletingGroup(null)}
-        onConfirm={() => {
-          if (deletingGroup) {
-            deleteBookmarkGroup(deletingGroup);
-            if (group === deletingGroup) setGroup('all');
-          }
-        }} />
-      
     </div>);
 
 }
