@@ -11,11 +11,11 @@ export interface ModalProps {
   /** Rendered on the right of the header. */
   headerAction?: React.ReactNode;
   footer?: React.ReactNode;
-  width?: 'sm' | 'md' | 'lg';
+  width?: 'sm' | 'md' | 'lg' | 'xl';
   children: React.ReactNode;
 }
 
-const WIDTHS = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl' } as const;
+const WIDTHS = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl', xl: 'max-w-5xl' } as const;
 
 export function Modal({
   open,

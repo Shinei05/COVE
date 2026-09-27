@@ -133,7 +133,7 @@ export function RichTextEditor({ noteId, html, onChange }: RichTextEditorProps) 
         contentEditable
         suppressContentEditableWarning
         data-placeholder="Start writing, or paste in something you already have — formatting comes with it."
-        className="cove-rte min-h-[22rem] flex-1 overflow-y-auto px-5 py-5 outline-none"
+        className="cove-rte min-h-[22rem] flex-1 overflow-y-auto px-5 py-5 outline-none lg:min-h-0"
         onInput={(e) => onChange(sanitizeHtml((e.target as HTMLDivElement).innerHTML))}
         onPaste={(e) => {
           e.preventDefault();

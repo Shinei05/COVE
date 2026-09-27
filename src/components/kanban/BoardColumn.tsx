@@ -10,6 +10,7 @@ export interface BoardColumnProps {
   column: ColumnType;
   cards: KanbanCard[];
   onOpenCard: (card: KanbanCard) => void;
+  onEditCard: (card: KanbanCard) => void;
   onToggleComplete: (card: KanbanCard) => void;
   onAddCard: () => void;
   onMoveCard: (cardId: string, beforeCardId: string | null) => void;
@@ -24,6 +25,7 @@ export function BoardColumn({
   column,
   cards,
   onOpenCard,
+  onEditCard,
   onToggleComplete,
   onAddCard,
   onMoveCard,
@@ -83,6 +85,7 @@ export function BoardColumn({
           labels={board.labels}
           isDropTarget={overCardId === card.id}
           onOpen={() => onOpenCard(card)}
+          onEdit={() => onEditCard(card)}
           onToggleComplete={() => onToggleComplete(card)}
           onDragStart={(e) => {
             e.dataTransfer.effectAllowed = 'move';

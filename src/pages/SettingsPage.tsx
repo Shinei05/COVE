@@ -3,7 +3,6 @@ import { CheckIcon, Loader2Icon, SparklesIcon, WifiIcon, WifiOffIcon } from 'luc
 import type { ThemeId } from '../types/account';
 import { THEMES } from '../data/themes';
 import { useSession } from '../contexts/SessionContext';
-import { useToast } from '../contexts/ToastContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Panel } from '../components/ui/Panel';
@@ -21,7 +20,6 @@ import { listModels, testConnection } from '../lib/ollamaClient';
 export function SettingsPage() {
   const { user, updateProfile, changePassword } = useSession();
   const { theme, setTheme } = useTheme();
-  const { success, error: toastError } = useToast();
 
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
@@ -238,8 +236,7 @@ export function SettingsPage() {
                     aria-pressed={active}
                     onClick={() => {
                       if (active) return;
-                      if (setTheme(option.id as ThemeId)) success('Theme saved');
-                      else toastError('Theme not saved', 'Your browser blocked preference storage.');
+                      setTheme(option.id as ThemeId);
                     }}
                     className={cn(
                       'rounded-xl border p-3 text-left transition-colors duration-150 ease-out',

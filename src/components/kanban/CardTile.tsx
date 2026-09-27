@@ -1,6 +1,6 @@
 import React from 'react';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
-import { CalendarClockIcon, CheckIcon, LinkIcon, PaperclipIcon } from 'lucide-react';
+import { AlignLeftIcon, CalendarClockIcon, CheckIcon, CheckSquareIcon, LinkIcon, PaperclipIcon, PencilIcon } from 'lucide-react';
 import type { BoardLabel, KanbanCard } from '../../types/kanban';
 import { cn } from '../../utils/cn';
 
@@ -8,6 +8,7 @@ export interface CardTileProps {
   card: KanbanCard;
   labels: BoardLabel[];
   onOpen: () => void;
+  onEdit: () => void;
   onToggleComplete: () => void;
   onDragStart: (event: React.DragEvent<HTMLElement>) => void;
   onDragOverCard: (event: React.DragEvent<HTMLElement>) => void;
@@ -28,6 +29,7 @@ export function CardTile({
   card,
   labels,
   onOpen,
+  onEdit,
   onToggleComplete,
   onDragStart,
   onDragOverCard,
@@ -36,6 +38,11 @@ export function CardTile({
 }: CardTileProps) {
   const cardLabels = labels.filter((label) => card.labelIds.includes(label.id));
   const due = card.dueDate ? dueTone(card.dueDate, card.completed) : null;
+  const hasDescription = Boolean(card.description.trim());
+  const checklists = card.checklists ?? [];
+  const checklistTotal = checklists.reduce((total, checklist) => total + checklist.items.length, 0);
+  const checklistDone = checklists.reduce((total, checklist) => total + checklist.items.filter((item) => item.done).length, 0);
+  const checklistsComplete = checklistTotal > 0 && checklistDone === checklistTotal;
 
   return (
     <li
@@ -43,11 +50,16 @@ export function CardTile({
       onDragStart={onDragStart}
       onDragOver={onDragOverCard}
       onDrop={onDropOnCard}
+      onClick={(event) => {
+        if (!(event.target as HTMLElement).closest('button')) onOpen();
+      }}
       className={cn(
-        'group cursor-grab rounded-lg border border-line bg-surface p-3 shadow-soft transition-colors duration-150 ease-out hover:border-line-strong active:cursor-grabbing',
+        'group cursor-pointer rounded-lg border border-line bg-surface p-3 shadow-soft transition-colors duration-150 ease-out hover:border-line-strong active:cursor-grabbing',
         isDropTarget && 'border-accent',
         card.completed && 'opacity-70'
       )}>
+
+      {card.color && <div className="mb-2 h-1.5 w-10 rounded-full" style={{ backgroundColor: card.color }} aria-label="Card color" />}
       
       {cardLabels.length > 0 &&
       <div className="mb-2 flex flex-wrap gap-1">
@@ -86,10 +98,28 @@ export function CardTile({
           
           <span className={cn(card.completed && 'line-through')}>{card.title}</span>
         </button>
+        <button type="button" onClick={onEdit} aria-label={`Edit ${card.title}`} title="Edit card"
+          className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-ink-muted transition-opacity hover:bg-sunken hover:text-ink focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+          <PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
       </div>
 
-      {(due || card.attachments.length > 0 || card.linkedEventId) &&
+      {(hasDescription || checklists.length > 0 || due || card.attachments.length > 0 || card.linkedEventId) &&
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-[11.5px]">
+          {hasDescription &&
+        <span className="inline-flex items-center text-ink-muted" aria-label="Has description" title="Has description">
+              <AlignLeftIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+        }
+          {checklists.length > 0 &&
+        <span className={cn('inline-flex items-center gap-1 rounded px-1 py-0.5 tabular-nums',
+          checklistsComplete ? 'bg-ok-soft text-ok' : 'text-ink-muted')}
+          aria-label={`Checklist: ${checklistDone} of ${checklistTotal} items complete`}
+          title={`${checklistDone} of ${checklistTotal} checklist items complete`}>
+              <CheckSquareIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              {checklistDone}/{checklistTotal}
+            </span>
+        }
           {due &&
         <span className={cn('inline-flex items-center gap-1', due.className)}>
               <CalendarClockIcon className="h-3 w-3" aria-hidden="true" />

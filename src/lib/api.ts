@@ -53,6 +53,17 @@ export class ApiError extends Error {
   }
 }
 
+const sessionExpiredListeners = new Set<() => void>();
+
+export function onSessionExpired(listener: () => void): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => { sessionExpiredListeners.delete(listener); };
+}
+
+function notifySessionExpired() {
+  sessionExpiredListeners.forEach((listener) => listener());
+}
+
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { body, headers: extraHeaders, ...rest } = options;
 
@@ -82,6 +93,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
         code: 'REQUEST_FAILED',
         message: `HTTP ${response.status} ${response.statusText}`,
       };
+    }
+    if (jwt && token.get() === jwt && response.status === 401 && payload.code === 'TOKEN_EXPIRED') {
+      notifySessionExpired();
     }
     throw new ApiError(response.status, payload);
   }

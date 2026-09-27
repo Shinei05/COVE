@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeftIcon, KanbanSquareIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { ArrowLeftIcon, KanbanSquareIcon, PencilIcon, PlusIcon, StarIcon, Trash2Icon } from 'lucide-react';
 import type { KanbanCard } from '../types/kanban';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { useConfirm } from '../contexts/ConfirmContext';
 import { PageHeader } from '../components/layout/PageHeader';
 import { BoardColumn } from '../components/kanban/BoardColumn';
 import { CardDialog } from '../components/kanban/CardDialog';
+import { CardViewDialog } from '../components/kanban/CardViewDialog';
 import { Button } from '../components/ui/Button';
 import { Menu } from '../components/ui/Menu';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -30,6 +31,7 @@ export function BoardPage() {
 
   const board = boards.find((b) => b.id === boardId);
   const [openCardId, setOpenCardId] = useState<string | null>(null);
+  const [cardMode, setCardMode] = useState<'view' | 'edit'>('view');
   const [creatingColumnId, setCreatingColumnId] = useState<string | null>(null);
   const [addingColumn, setAddingColumn] = useState(false);
   const [renamingColumn, setRenamingColumn] = useState<string | null>(null);
@@ -74,6 +76,12 @@ export function BoardPage() {
         description={board.description || undefined}
         actions={
         <>
+            <Button size="sm" variant="secondary" aria-pressed={Boolean(board.starred)}
+              onClick={() => { void updateBoard(board.id, { starred: !board.starred }); }}>
+              <StarIcon className="h-4 w-4" fill={board.starred ? 'currentColor' : 'none'}
+                color={board.starred ? '#a5661a' : undefined} />
+              {board.starred ? 'Starred' : 'Star board'}
+            </Button>
             <Button size="sm" variant="secondary" onClick={() => setAddingColumn(true)}>
               <PlusIcon className="h-4 w-4" />
               Add column
@@ -108,7 +116,8 @@ export function BoardPage() {
             board={board}
             column={column}
             cards={boardCards.filter((c) => c.columnId === column.id)}
-            onOpenCard={(card) => setOpenCardId(card.id)}
+            onOpenCard={(card) => { setOpenCardId(card.id); setCardMode('view'); }}
+            onEditCard={(card) => { setOpenCardId(card.id); setCardMode('edit'); }}
             onToggleComplete={(card) => updateCard(card.id, { completed: !card.completed })}
             onAddCard={() => setCreatingColumnId(column.id)}
             onMoveCard={(cardId, beforeCardId) => moveCard(cardId, column.id, beforeCardId)}
@@ -133,12 +142,15 @@ export function BoardPage() {
         </div>
       </div>
 
+      <CardViewDialog key={openCard?.id ?? 'closed'} open={Boolean(openCard && cardMode === 'view')} card={openCard}
+        board={board} onEdit={() => setCardMode('edit')} onClose={() => setOpenCardId(null)} />
+
       <CardDialog
-        open={Boolean(openCard || creatingColumnId)}
-        card={openCard}
+        open={Boolean((openCard && cardMode === 'edit') || creatingColumnId)}
+        card={cardMode === 'edit' ? openCard : null}
         board={board}
         columnId={creatingColumnId}
-        onCreated={(id) => { setCreatingColumnId(null); setOpenCardId(id); }}
+        onCreated={(id) => { setCreatingColumnId(null); setOpenCardId(id); setCardMode('edit'); }}
         onClose={() => { setOpenCardId(null); setCreatingColumnId(null); }} />
       
 

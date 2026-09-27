@@ -52,7 +52,7 @@ export class WorkspaceStore {
   private deletingNotes = new Set<string>();
   private urls = new Set<string>();
   private closing = false;
-  constructor(private transport: Transport, private debounceMs = 800) {}
+  constructor(private transport: Transport, private debounceMs = 800, private onSessionEnded?: () => void) {}
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   subscribeMutations = (listener: (key: string) => void) => {
@@ -66,7 +66,10 @@ export class WorkspaceStore {
     });
   }
   private assertActive() {
-    if (this.controller.signal.aborted) throw new Error('This workspace session has ended.');
+    if (this.controller.signal.aborted) {
+      this.onSessionEnded?.();
+      throw new Error('This workspace session has ended.');
+    }
   }
   private publish(patch: Partial<WorkspaceState>) {
     if (this.controller.signal.aborted) return;
@@ -94,7 +97,7 @@ export class WorkspaceStore {
   }
   /** Attach an observer for event handlers; callers can still await the rejected promise. */
   private observed<T>(promise: Promise<T>) { void promise.catch(() => undefined); return promise; }
-  private enqueue<T>(key: string, work: () => Promise<T>, deduplicate = false): Promise<T> {
+  private enqueue<T>(key: string, work: () => Promise<T>, deduplicate = false, notify = true): Promise<T> {
     if (this.closing && !key.startsWith('save:notes:')) {
       return this.observed(Promise.reject(new Error('Finishing saves before signing out. Please wait.')));
     }
@@ -107,7 +110,7 @@ export class WorkspaceStore {
         this.assertActive();
         const errors = { ...this.state.errors }; delete errors[key];
         this.publish({ errors });
-        if (!key.startsWith('load:') && !key.startsWith('unlock:') && !key.startsWith('save:notes:'))
+        if (notify && !key.startsWith('load:') && !key.startsWith('unlock:') && !key.startsWith('save:notes:'))
           this.notifyMutation(key);
         return result;
       } catch (error) {
@@ -222,7 +225,8 @@ export class WorkspaceStore {
       return result[field];
     }, true);
   }
-  patch<K extends Resource>(resource: K, field: string, id: string, body: unknown): Promise<WorkspaceData[K][number]> {
+  patch<K extends Resource>(resource: K, field: string, id: string, body: unknown,
+    options?: { silentSuccess?: boolean }): Promise<WorkspaceData[K][number]> {
     return this.enqueue(`save:${resource}:${id}`, async () => {
       const result = await this.request<Record<string, WorkspaceData[K][number]> & { card?: KanbanCard; previousCard?: KanbanCard; event?: CalendarEvent }>(
         'PATCH', `${endpoints[resource][0]}/${id}`, body);
@@ -231,7 +235,7 @@ export class WorkspaceStore {
       if (resource === 'events' && result.card) this.upsert('cards', result.card);
       if (resource === 'events' && result.previousCard) this.upsert('cards', result.previousCard);
       return result[field];
-    });
+    }, false, !options?.silentSuccess);
   }
   delete = (resource: Resource, id: string): Promise<void> => {
     const noteIds = resource === 'notes' ? [id] : resource === 'noteFolders'
@@ -345,7 +349,6 @@ export class WorkspaceStore {
       if (Object.keys(draft.patch).length) return this.flushNote(id);
       this.drafts.delete(id);
       this.noteStatus(id, 'saved');
-      this.notifyMutation(`save:notes:${id}`);
       return note;
     }, (error: unknown) => {
       draft.patch = { ...patch, ...draft.patch };
@@ -428,6 +431,7 @@ export class WorkspaceStore {
     this.noteAccess.forEach((access) => clearTimeout(access.timer));
     this.noteAccess.clear();
     this.state.notes = this.state.notes.map((note) => note.locked ? { ...note, html: '', items: [] } : note);
+    if (this.drafts.size) queueMicrotask(() => this.onSessionEnded?.());
     for (const draft of this.drafts.values()) {
       clearTimeout(draft.timer);
       draft.waiters.forEach((waiter) => waiter.reject(new Error('Workspace session ended.')));

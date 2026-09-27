@@ -1,14 +1,25 @@
 import { useEffect, useRef } from 'react';
 import { useWorkspace } from '../../contexts/WorkspaceContext';
+import { useSession } from '../../contexts/SessionContext';
 import { useToast, type Toast } from '../../contexts/ToastContext';
 
 /** Keep workspace failures visible without adding banners above every page. */
 export function WorkspaceStatus() {
   const { resources, errors, noteSaves, refreshWorkspace, flushNotes } = useWorkspace();
+  const { expireSession } = useSession();
   const { toast, dismiss } = useToast();
   const shown = useRef(new Map<string, string>());
 
   useEffect(() => {
+    const messages = [
+      ...Object.values(resources).map((state) => state?.error),
+      ...Object.values(errors),
+      ...Object.values(noteSaves).map((state) => state.error),
+    ];
+    if (messages.some((value) => value && /(?:workspace )?session (?:has )?(?:ended|changed)/i.test(value))) {
+      expireSession();
+      return;
+    }
     const notices = new Map<string, Omit<Toast, 'id'>>();
 
     const failedLoads = Object.entries(resources).filter(([, state]) => state?.error);
@@ -49,7 +60,7 @@ export function WorkspaceStatus() {
     for (const [key, notice] of notices) {
       if (!shown.current.has(key)) shown.current.set(key, toast(notice));
     }
-  }, [resources, errors, noteSaves, refreshWorkspace, flushNotes, toast, dismiss]);
+  }, [resources, errors, noteSaves, refreshWorkspace, flushNotes, toast, dismiss, expireSession]);
 
   useEffect(() => () => {
     for (const id of shown.current.values()) dismiss(id);

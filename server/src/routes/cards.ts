@@ -19,6 +19,8 @@ function cardToFrontend(c: any) {
     columnId: c.columnId,
     title: c.title,
     description: c.description,
+    color: c.color ?? null,
+    checklists: c.checklists,
     dueDate: c.dueDate ?? null,
     labelIds: c.labelIds as string[],
     attachments: [],           // Phase 5: file storage
@@ -63,7 +65,20 @@ const createCardSchema = z.object({
   dueDate: z.string().nullable().optional(),
   labelIds: z.array(z.string()).optional(),
   completed: z.boolean().optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
 });
+
+const checklistItemSchema = z.object({
+  id: z.string().min(1).max(100),
+  text: z.string().min(1).max(500),
+  done: z.boolean(),
+}).strict();
+
+const checklistSchema = z.object({
+  id: z.string().min(1).max(100),
+  title: z.string().min(1).max(100),
+  items: z.array(checklistItemSchema).max(100),
+}).strict();
 
 const patchCardSchema = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -71,6 +86,8 @@ const patchCardSchema = z.object({
   dueDate: z.string().nullable().optional(),
   labelIds: z.array(z.string()).optional(),
   completed: z.boolean().optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
+  checklists: z.array(checklistSchema).max(20).optional(),
 }).strict();
 
 const moveCardSchema = z.object({
@@ -109,7 +126,7 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
 
 router.post('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { boardId, columnId, title, description, dueDate, labelIds, completed } = createCardSchema.parse(req.body);
+    const { boardId, columnId, title, description, dueDate, labelIds, completed, color } = createCardSchema.parse(req.body);
 
     // Verify board ownership
     const board = await prisma.board.findFirst({ where: { id: boardId, userId: req.user!.sub } });
@@ -133,6 +150,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
         dueDate: dueDate ?? null,
         labelIds: labelIds ?? [],
         completed: completed ?? false,
+        color: color ?? null,
       },
     });
 
@@ -156,6 +174,7 @@ router.patch('/:id', async (req: Request, res: Response, next: NextFunction) => 
       if (existing.linkedEventId && !linked) throw createError('Card link is inconsistent.', 409, 'LINK_INCONSISTENT');
       const card = await tx.kanbanCard.update({ where: { id: existing.id }, data: {
         ...patch, labelIds: patch.labelIds as string[] | undefined,
+        checklists: patch.checklists as Prisma.InputJsonValue | undefined,
       } });
       const eventPatch: { title?: string; start?: string; end?: string } = {};
       if (patch.title !== undefined) eventPatch.title = patch.title;
