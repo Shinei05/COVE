@@ -8,7 +8,7 @@ import React, {
   useState,
 } from 'react';
 import type { User } from '../types/account';
-import { api, token as tokenStore, ApiError } from '../lib/api';
+import { api, token as tokenStore, ApiError, onSessionExpired } from '../lib/api';
 import { clearAiChat } from '../lib/aiChatHistory';
 import { useToast } from './ToastContext';
 
@@ -63,6 +63,7 @@ interface SessionValue {
   signIn: (email: string, password: string) => Promise<AuthResult>;
   signUp: (name: string, email: string, password: string) => Promise<AuthResult>;
   signOut: () => Promise<void>;
+  expireSession: (expectedToken?: string | null) => void;
   registerBeforeSignOut: (handler: () => Promise<void>) => () => void;
   completeOnboarding: () => Promise<void>;
   updateProfile: (
@@ -87,6 +88,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true); // true until first /auth/me resolves
 
+  const expireSession = useCallback((expectedToken?: string | null) => {
+    clearAiChat();
+    if (expectedToken === undefined || tokenStore.get() === expectedToken) tokenStore.clear();
+    setUser(null);
+  }, []);
+
+  useEffect(() => onSessionExpired(expireSession), [expireSession]);
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === 'cove_token' && event.newValue !== event.oldValue) expireSession(event.oldValue);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [expireSession]);
+
   // On mount: restore session from localStorage JWT
   useEffect(() => {
     const stored = tokenStore.get();
@@ -96,8 +112,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
     api
       .get<{ user: ServerUser }>('/auth/me')
-      .then(({ user: u }) => setUser(toUser(u)))
-      .catch(() => { tokenStore.clear(); clearAiChat(); }) // expired / invalid — clear it
+      .then(({ user: u }) => { if (tokenStore.get() === stored) setUser(toUser(u)); })
+      .catch(() => { if (tokenStore.get() === stored) { tokenStore.clear(); clearAiChat(); } })
       .finally(() => setLoading(false));
   }, []);
 
@@ -177,7 +193,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         const msg =
           err instanceof ApiError ? err.message : 'Profile update failed. Please try again.';
-        toastError('Could not save profile', msg);
+        if (!(err instanceof ApiError && err.code === 'TOKEN_EXPIRED')) toastError('Could not save profile', msg);
         return { ok: false, message: msg };
       }
     },
@@ -198,7 +214,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         const msg =
           err instanceof ApiError ? err.message : 'Password change failed. Please try again.';
-        toastError('Could not update password', msg);
+        if (!(err instanceof ApiError && err.code === 'TOKEN_EXPIRED')) toastError('Could not update password', msg);
         return { ok: false, message: msg };
       }
     },
@@ -215,12 +231,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       signIn,
       signUp,
       signOut,
+      expireSession,
       registerBeforeSignOut,
       completeOnboarding,
       updateProfile,
       changePassword,
     }),
-    [user, loading, signIn, signUp, signOut, registerBeforeSignOut, completeOnboarding, updateProfile, changePassword]
+    [user, loading, signIn, signUp, signOut, expireSession, registerBeforeSignOut, completeOnboarding, updateProfile, changePassword]
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

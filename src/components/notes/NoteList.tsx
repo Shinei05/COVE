@@ -36,7 +36,7 @@ export function NoteList({
   onKindFilter
 }: NoteListProps) {
   return (
-    <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+    <div className="flex min-h-[16rem] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-card lg:min-h-0">
       <div className="border-b border-line p-3">
         <div className="relative">
           <SearchIcon
@@ -77,7 +77,7 @@ export function NoteList({
           : kindFilter === 'checklist' ? 'No checklists here yet.' : 'No notes yet. Use New to add one.'}
       </p> :
 
-      <ul className="max-h-[calc(100vh-22rem)] min-h-[12rem] divide-y divide-line overflow-y-auto">
+      <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto">
           {notes.map((note) => {
           const active = note.id === selectedId;
           const updated = parseISO(note.updatedAt);

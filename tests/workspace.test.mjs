@@ -30,6 +30,54 @@ test('save notifications follow confirmed writes, not loads or failed requests',
   assert.equal(changes.length, 1);
 });
 
+test('a disposed workspace signals session end instead of retaining an editable session', async () => {
+  let ended = 0;
+  const store = new WorkspaceStore(async () => { throw new Error('Unexpected request'); }, 800, () => { ended++; });
+  store.dispose();
+  await assert.rejects(store.patch('cards', 'card', 'c1', { title: 'Late edit' }), /session has ended/);
+  assert.equal(ended, 1);
+});
+
+test('pending note drafts signal session end when their workspace is disposed', async () => {
+  let ended = 0;
+  const store = new WorkspaceStore(async (method, path) => {
+    if (method === 'GET' && path === '/notes') return { notes: [{ ...note }] };
+    throw new Error('Unexpected request');
+  }, 60_000, () => { ended++; });
+  await store.refresh('notes');
+  const pending = store.updateNote('n1', { html: 'Unfinished edit' });
+  store.dispose();
+  await assert.rejects(pending, /session ended/);
+  await tick();
+  assert.equal(ended, 1);
+});
+
+test('quiet checklist ticks save without a success notice; card edits still notify', async (t) => {
+  const changes = [];
+  let saved = { id: 'c1', attachments: [], description: '', checklists: [
+    { id: 'list-1', title: 'Tasks', items: [{ id: 'item-1', text: 'Review', done: false }] },
+  ] };
+  const store = new WorkspaceStore(async (method, path, body) => {
+    if (method === 'GET' && path === '/cards') return { cards: [saved] };
+    if (method === 'PATCH' && path === '/cards/c1') {
+      saved = { ...saved, ...body };
+      return { card: saved };
+    }
+    throw new Error('Unexpected request');
+  });
+  t.after(() => store.dispose());
+  store.subscribeMutations((key) => changes.push(key));
+  await store.refresh('cards');
+
+  const checked = [{ ...saved.checklists[0], items: [{ ...saved.checklists[0].items[0], done: true }] }];
+  await store.patch('cards', 'card', 'c1', { checklists: checked }, { silentSuccess: true });
+  assert.equal(store.getSnapshot().cards[0].checklists[0].items[0].done, true);
+  assert.deepEqual(changes, []);
+
+  await store.patch('cards', 'card', 'c1', { description: 'Updated details' });
+  assert.deepEqual(changes, ['save:cards:c1']);
+});
+
 test('locked note content is loaded only after access and cleared on relock', async (t) => {
   const calls = [];
   const masked = { ...note, locked: true, passcode: '••••' };
@@ -89,6 +137,8 @@ async function fixture(t, handler = async () => { throw new Error('Unexpected re
 test('coalesces content and metadata and resolves only after persistence', async (t) => {
   const gate = defer();
   const { store, calls } = await fixture(t, async (_method, _path, patch) => { await gate.promise; return { note: { ...note, ...patch } }; });
+  const notices = [];
+  store.subscribeMutations((key) => notices.push(key));
   let resolved = false;
   const first = store.updateNote('n1', { html: 'new' }); first.then(() => { resolved = true; });
   const second = store.updateNote('n1', { title: 'Renamed' });
@@ -100,6 +150,7 @@ test('coalesces content and metadata and resolves only after persistence', async
   assert.equal(store.getSnapshot().notes[0].title, 'Renamed');
   assert.equal(store.getSnapshot().noteSaves.n1.status, 'saved');
   assert.equal(store.hasUnsavedChanges(), false);
+  assert.deepEqual(notices, []);
 });
 
 test('serializes edits made while a save is in flight and keeps newer text visible', async (t) => {
@@ -122,7 +173,7 @@ test('serializes edits made while a save is in flight and keeps newer text visib
   assert.deepEqual(calls.filter((c) => c.method === 'PATCH').map((c) => c.body.html), ['first', 'latest']);
   assert.equal(store.getSnapshot().notes[0].html, 'latest');
   assert.equal(store.getSnapshot().noteSaves.n1.status, 'saved');
-  assert.deepEqual(notices, ['save:notes:n1']);
+  assert.deepEqual(notices, [], 'autosaving a note does not show a success toast');
 });
 
 test('failed save retains both old and newer patches for an explicit retry', async (t) => {

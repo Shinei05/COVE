@@ -85,7 +85,7 @@ export function NotesPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-[1500px]">
+    <div className="mx-auto w-full max-w-[1500px] lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:overflow-hidden">
       <PageHeader
         title="Notes"
         description="Rich text and checklists, grouped into folders — with a passcode on the private ones."
@@ -98,8 +98,8 @@ export function NotesPage() {
           ]} />} />
       
 
-      <div className="grid gap-4 lg:grid-cols-[196px_minmax(0,300px)_minmax(0,1fr)]">
-        {creating.error && <p role="alert" className="text-danger">{creating.error}</p>}
+      {creating.error && <p role="alert" className="mb-3 text-danger">{creating.error}</p>}
+      <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[196px_minmax(0,300px)_minmax(0,1fr)] lg:overflow-hidden">
         <NoteFolderRail
           folders={noteFolders}
           notes={notes}

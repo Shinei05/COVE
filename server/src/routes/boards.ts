@@ -21,6 +21,7 @@ function toFrontend(b: any) {
     id: b.id,
     name: b.name,
     description: b.description,
+    starred: b.starred,
     columns: b.columns as BoardColumn[],
     labels: b.labels as BoardLabel[],
   };
@@ -36,6 +37,7 @@ const createBoardSchema = z.object({
 const patchBoardSchema = z.object({
   name: z.string().min(1).max(80).optional(),
   description: z.string().max(300).optional(),
+  starred: z.boolean().optional(),
 });
 
 const addColumnSchema = z.object({

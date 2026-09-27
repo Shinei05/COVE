@@ -157,13 +157,35 @@ test('isolated API baseline: auth, validation, persistence, ownership, and clean
     const calendar = await makeCalendar('Link test');
     const otherCalendar = await makeCalendar('Other user calendar', other.token);
     const board = await makeBoard('Link test board');
+    assert.equal(board.starred, false);
+    const starredBoard = await request(`/boards/${board.id}`, { method: 'PATCH', token: owner.token,
+      body: { starred: true } });
+    assert.equal(starredBoard.board.starred, true);
+    assert.equal((await request('/boards', { token: owner.token })).boards.find((item) => item.id === board.id)?.starred, true);
+    await request(`/boards/${board.id}`, { method: 'PATCH', token: other.token,
+      body: { starred: false }, status: 404 });
     const detailedCard = (await request('/cards', { method: 'POST', token: owner.token, status: 201,
       body: { boardId: board.id, columnId: board.columns[0].id, title: 'Prepared card',
-        description: 'All details entered before creation', dueDate: '2026-10-10', labelIds: [], completed: true },
+        description: 'All details entered before creation', dueDate: '2026-10-10', labelIds: [], completed: true,
+        color: '#7a5cc4' },
     })).card;
     assert.equal(detailedCard.description, 'All details entered before creation');
     assert.equal(detailedCard.dueDate, '2026-10-10');
     assert.equal(detailedCard.completed, true);
+    assert.equal(detailedCard.color, '#7a5cc4');
+    assert.deepEqual(detailedCard.checklists, []);
+    const checklists = [{ id: 'checklist-1', title: 'Release', items: [
+      { id: 'item-1', text: 'Review', done: true }, { id: 'item-2', text: 'Publish', done: false },
+    ] }];
+    const editedCard = await request(`/cards/${detailedCard.id}`, { method: 'PATCH', token: owner.token,
+      body: { color: '#1c7a52', checklists } });
+    assert.equal(editedCard.card.color, '#1c7a52');
+    assert.deepEqual(editedCard.card.checklists, checklists);
+    assert.deepEqual((await request('/cards', { token: owner.token })).cards.find((item) => item.id === detailedCard.id)?.checklists, checklists);
+    await request(`/cards/${detailedCard.id}`, { method: 'PATCH', token: owner.token,
+      body: { checklists: [{ id: 'bad', title: 'Broken', items: [{ id: 'item', text: '', done: false }] }] }, status: 422 });
+    await request(`/cards/${detailedCard.id}`, { method: 'PATCH', token: other.token,
+      body: { color: '#c0392f' }, status: 404 });
     const card = await makeCard(board, 'Linked task');
     await request(`/cards/${card.id}`, { method: 'PATCH', token: owner.token,
       body: { linkedEventId: 'arbitrary' }, status: 422 });
