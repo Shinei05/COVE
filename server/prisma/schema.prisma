@@ -95,6 +95,7 @@ model Board {
   userId      String
   name        String
   description String   @default("")
+  starred     Boolean  @default(false)
   /// [{id, title}]
   columns     Json     @default("[]")
   /// [{id, name, color}]
@@ -115,6 +116,9 @@ model KanbanCard {
   columnId      String
   title         String
   description   String   @default("")
+  color         String?
+  /// [{id, title, items: [{id, text, done}]}]
+  checklists    Json     @default("[]")
   dueDate       String?  // yyyy-MM-dd
   labelIds      Json     @default("[]") // string[]
   completed     Boolean  @default(false)

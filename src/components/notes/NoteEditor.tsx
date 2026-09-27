@@ -11,6 +11,7 @@ import {
   KanbanIcon,
   MessageSquareTextIcon,
   Loader2Icon,
+  PencilIcon,
 } from 'lucide-react';
 import type { Note, NoteFolder } from '../../types/notes';
 import { RichTextEditor } from './RichTextEditor';
@@ -69,6 +70,7 @@ export function NoteEditor({
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [aiStatus, setAiStatus] = useState<string | null>(null);
   const aiMenuRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
   const aiRequest = useRef<AbortController | null>(null);
   useEffect(() => () => { aiRequest.current?.abort(); }, [note.id]);
   const runNotePrompt = async (systemPrompt: string, userText: string) => {
@@ -345,7 +347,7 @@ ${text}`;
 
   if (note.locked && !unlocked) {
     return (
-      <div className="flex min-h-[26rem] flex-col items-center justify-center rounded-xl border border-line bg-surface px-6 py-12 text-center shadow-card">
+      <div className="flex min-h-[26rem] flex-col items-center justify-center rounded-xl border border-line bg-surface px-6 py-12 text-center shadow-card lg:min-h-0">
         <span className="grid h-11 w-11 place-items-center rounded-lg border border-warn/30 bg-warn-soft text-warn">
           <LockIcon className="h-5 w-5" aria-hidden="true" />
         </span>
@@ -393,15 +395,34 @@ ${text}`;
   }
 
   return (
-    <div className="flex min-h-[26rem] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-card">
-      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-        <input
-          value={note.title}
-          onChange={(e) => onPatch({ title: e.target.value })}
-          placeholder="Untitled"
-          aria-label="Note title"
-          className="min-w-0 flex-1 border-0 bg-transparent px-1 py-1 text-[17px] font-semibold text-ink placeholder:text-ink-subtle focus:outline-none"
-        />
+    <div className="flex min-h-[26rem] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-card lg:min-h-0">
+      <div className="group/title flex items-center gap-2 border-b border-line px-4 py-3">
+        <div className="relative min-w-0 shrink overflow-hidden">
+          <span aria-hidden="true" className="invisible block whitespace-pre px-1 py-1 text-[17px] font-semibold">
+            {note.title || 'Untitled'}
+          </span>
+          <input
+            ref={titleRef}
+            value={note.title}
+            onChange={(e) => onPatch({ title: e.target.value })}
+            placeholder="Untitled"
+            aria-label={note.kind === 'checklist' ? 'Checklist title' : 'Note title'}
+            className="absolute inset-0 h-full w-full min-w-0 border-0 bg-transparent px-1 py-1 text-[17px] font-semibold text-ink placeholder:text-ink-subtle focus:outline-none"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            titleRef.current?.focus();
+            titleRef.current?.select();
+          }}
+          aria-label={note.kind === 'checklist' ? 'Edit checklist title' : 'Edit note title'}
+          title={note.kind === 'checklist' ? 'Edit checklist title' : 'Edit note title'}
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-ink-subtle transition-opacity hover:bg-sunken hover:text-ink focus-visible:opacity-100 sm:opacity-0 sm:group-hover/title:opacity-100 sm:group-focus-within/title:opacity-100"
+        >
+          <PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+        <div className="min-w-0 flex-1" aria-hidden="true" />
 
         {/* AI Assistant Menu */}
         <div ref={aiMenuRef} className="relative">

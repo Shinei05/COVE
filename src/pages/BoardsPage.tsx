@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { differenceInCalendarDays, parseISO } from 'date-fns';
-import { ChevronRightIcon, KanbanSquareIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { ChevronRightIcon, KanbanSquareIcon, PencilIcon, PlusIcon, StarIcon, Trash2Icon } from 'lucide-react';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { useConfirm } from '../contexts/ConfirmContext';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -43,7 +43,7 @@ export function BoardsPage() {
           count: boardCards.filter((c) => c.columnId === column.id).length
         }))
       };
-    }),
+    }).sort((a, b) => Number(Boolean(b.board.starred)) - Number(Boolean(a.board.starred))),
     [boards, cards]
   );
 
@@ -103,6 +103,14 @@ export function BoardsPage() {
                     </span>
                   </div>
                 </Link>
+                <button type="button" aria-pressed={Boolean(board.starred)}
+                  aria-label={board.starred ? `Remove ${board.name} from favorites` : `Add ${board.name} to favorites`}
+                  title={board.starred ? 'Remove from favorites' : 'Add to favorites'}
+                  onClick={() => { void updateBoard(board.id, { starred: !board.starred }); }}
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-sunken hover:text-warn focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                  <StarIcon className="h-4 w-4" fill={board.starred ? 'currentColor' : 'none'}
+                    color={board.starred ? '#a5661a' : undefined} aria-hidden="true" />
+                </button>
                 <Menu
               label={`${board.name} options`}
               items={[

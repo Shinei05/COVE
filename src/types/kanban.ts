@@ -17,6 +17,18 @@ export interface CardAttachment {
   url: string;
 }
 
+export interface CardChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface CardChecklist {
+  id: string;
+  title: string;
+  items: CardChecklistItem[];
+}
+
 export interface KanbanCard {
   position?: number;
   id: string;
@@ -24,6 +36,10 @@ export interface KanbanCard {
   columnId: string;
   title: string;
   description: string;
+  /** A card accent color; null means no color. */
+  color?: string | null;
+  /** Only edited in the card edit view. */
+  checklists?: CardChecklist[];
   /** yyyy-MM-dd */
   dueDate: string | null;
   labelIds: string[];
@@ -38,6 +54,7 @@ export interface Board {
   id: string;
   name: string;
   description: string;
+  starred?: boolean;
   columns: BoardColumn[];
   labels: BoardLabel[];
 }

@@ -34,15 +34,16 @@ function actions(store: WorkspaceStore) {
       return updateEvent(id, { start: localISO(nextStart), end: localISO(addMinutes(nextStart, duration)) });
     },
     createBoard: (name: string, description: string) => store.create('boards', 'board', { name, description }),
-    updateBoard: (id: string, patch: Partial<Pick<Board, 'name' | 'description'>>) => store.patch('boards', 'board', id, patch),
+    updateBoard: (id: string, patch: Partial<Pick<Board, 'name' | 'description' | 'starred'>>) => store.patch('boards', 'board', id, patch),
     deleteBoard: (id: string) => store.delete('boards', id),
     addColumn: (id: string, title: string) => store.boardAction(id, 'POST', 'columns', { title }),
     renameColumn: (id: string, columnId: string, title: string) => store.boardAction(id, 'PATCH', `columns/${columnId}`, { title }),
     deleteColumn: (id: string, columnId: string) => store.boardAction(id, 'DELETE', `columns/${columnId}`),
     addLabel: (id: string, label: Omit<BoardLabel, 'id'>) => store.boardAction(id, 'POST', 'labels', label),
-    createCard: (boardId: string, columnId: string, title: string, extra?: { description?: string; dueDate?: string | null; labelIds?: string[]; completed?: boolean }) =>
+    createCard: (boardId: string, columnId: string, title: string, extra?: { description?: string; dueDate?: string | null; labelIds?: string[]; completed?: boolean; color?: string | null }) =>
       store.create('cards', 'card', { boardId, columnId, title, ...extra }),
-    updateCard: (id: string, patch: Partial<KanbanCard>) => store.patch('cards', 'card', id, patch),
+    updateCard: (id: string, patch: Partial<KanbanCard>, options?: { silentSuccess?: boolean }) =>
+      store.patch('cards', 'card', id, patch, options),
     deleteCard: (id: string) => store.delete('cards', id),
     moveCard: store.moveCard,
     attachToCard: store.addAttachments,
@@ -93,20 +94,25 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 }
 
 function WorkspaceSession({ children }: { children: React.ReactNode }) {
-  const { user, loading, registerBeforeSignOut } = useSession();
+  const { user, loading, registerBeforeSignOut, expireSession } = useSession();
   const { toast, dismiss } = useToast();
   const latestSaveToast = useRef<string | null>(null);
   const [store] = useState(() => {
     const sessionToken = token.get();
     const transport: Transport = (method, path, body, signal, headers) => {
-      if (!sessionToken || token.get() !== sessionToken) return Promise.reject(new Error('Session changed. Please sign in again.'));
+      if (!sessionToken || token.get() !== sessionToken) {
+        if (!token.get()) expireSession();
+        return Promise.reject(new Error('Session changed. Please sign in again.'));
+      }
       const options = { signal, headers: { ...headers, Authorization: `Bearer ${sessionToken}` } };
       if (method === 'GET') return api.get(path, options);
       if (method === 'DELETE') return api.delete(path, options);
       if (method === 'POST') return api.post(path, body, options);
       return api.patch(path, body, options);
     };
-    return new WorkspaceStore(transport);
+    return new WorkspaceStore(transport, 800, () => {
+      if (sessionToken && token.get() === sessionToken) expireSession();
+    });
   });
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const methods = useMemo(() => actions(store), [store]);

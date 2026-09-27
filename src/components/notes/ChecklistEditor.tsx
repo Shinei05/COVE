@@ -39,7 +39,7 @@ export function ChecklistEditor({ items, onChange }: ChecklistEditorProps) {
         </p>
       </div>
 
-      <ul className="flex-1 overflow-y-auto px-3 py-3">
+      <ul className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         {items.map((item) => {
           const text = stripChecklistMarker(item.text);
           const checked = item.done || checklistMarkerIsChecked(item.text);

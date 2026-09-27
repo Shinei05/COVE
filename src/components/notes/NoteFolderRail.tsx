@@ -31,7 +31,7 @@ export function NoteFolderRail({
   );
 
   return (
-    <div className="rounded-xl border border-line bg-surface-alt p-2.5">
+    <div className="flex min-h-[12rem] flex-col overflow-hidden rounded-xl border border-line bg-surface-alt p-2.5 lg:min-h-0">
       <div className="flex items-center justify-between px-1.5 pb-1.5">
         <h2 className="text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">Folders</h2>
         <button
@@ -44,7 +44,7 @@ export function NoteFolderRail({
         </button>
       </div>
 
-      <ul className="flex flex-col gap-0.5">
+      <ul className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
         <li>
           <button type="button" onClick={() => onSelect('all')} className={rowClasses(selected === 'all')}>
             <LayersIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -63,6 +63,7 @@ export function NoteFolderRail({
                 <span className="text-[11px] tabular-nums text-ink-subtle">{count}</span>
               </button>
               <Menu
+                portal
                 label={`${folder.name} options`}
                 className="shrink-0"
                 items={[
