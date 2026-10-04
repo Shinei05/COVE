@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router, Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
@@ -5,6 +6,7 @@ import { prisma } from '../db';
 import { signToken } from '../lib/jwt';
 import { authenticateJWT } from '../middleware/auth';
 import { createError } from '../middleware/errorHandler';
+import { logger } from '../logger';
 
 const router = Router();
 
@@ -16,7 +18,7 @@ const timeZoneSchema = z.string().max(100).refine((zone) => {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-/** Strip passwordHash before sending to the client. */
+/** Strip passwordHash and sensitive tokens before sending to the client. */
 function safeUser(u: {
   id: string;
   name: string;
@@ -24,6 +26,8 @@ function safeUser(u: {
   timeZone: string;
   weekStartsOn: number;
   onboarded: boolean;
+  emailVerified?: boolean;
+  emailVerifiedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }) {
@@ -34,15 +38,24 @@ function safeUser(u: {
     timeZone: u.timeZone,
     weekStartsOn: u.weekStartsOn,
     onboarded: u.onboarded,
+    emailVerified: Boolean(u.emailVerified),
+    emailVerifiedAt: u.emailVerifiedAt ? u.emailVerifiedAt.toISOString() : null,
   };
 }
 
 // ─── Zod schemas ─────────────────────────────────────────────────────────────
 
+const passwordSchema = z
+  .string()
+  .min(8, 'Password must be at least 8 characters')
+  .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
+  .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
+  .regex(/[0-9]/, 'Password must contain at least one number');
+
 const signUpSchema = z.object({
   name: z.string().min(1, 'Name is required').max(80),
   email: z.string().email('Invalid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
+  password: passwordSchema,
   timeZone: timeZoneSchema.optional(),
 });
 
@@ -60,7 +73,11 @@ const updateProfileSchema = z.object({
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required'),
-  newPassword: z.string().min(6, 'New password must be at least 6 characters'),
+  newPassword: passwordSchema,
+});
+
+const verifyEmailSchema = z.object({
+  code: z.string().trim().regex(/^\d{6}$/, 'Verification code must be 6 digits'),
 });
 
 // ─── POST /auth/sign-up ───────────────────────────────────────────────────────
@@ -167,23 +184,118 @@ router.patch('/profile', authenticateJWT, async (req: Request, res: Response, ne
   try {
     const patch = updateProfileSchema.parse(req.body);
 
-    // If email is changing, check it isn't already taken
+    const updateData: Record<string, unknown> = { ...patch };
+
+    // If email is changing, check it isn't already taken and reset verification status
     if (patch.email) {
-      const taken = await prisma.user.findFirst({
-        where: { email: patch.email.toLowerCase(), NOT: { id: req.user!.sub } },
-      });
-      if (taken) {
-        return next(createError('That email address is already in use.', 409, 'EMAIL_TAKEN'));
+      const newEmail = patch.email.toLowerCase();
+      const currentUser = await prisma.user.findUnique({ where: { id: req.user!.sub } });
+      if (currentUser && currentUser.email !== newEmail) {
+        const taken = await prisma.user.findFirst({
+          where: { email: newEmail, NOT: { id: req.user!.sub } },
+        });
+        if (taken) {
+          return next(createError('That email address is already in use.', 409, 'EMAIL_TAKEN'));
+        }
+        updateData.email = newEmail;
+        updateData.emailVerified = false;
+        updateData.emailVerifiedAt = null;
+        updateData.verificationToken = null;
+        updateData.verificationTokenExpires = null;
       }
-      patch.email = patch.email.toLowerCase();
     }
 
     const updated = await prisma.user.update({
       where: { id: req.user!.sub },
-      data: patch,
+      data: updateData,
     });
 
     res.json({ user: safeUser(updated) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ─── POST /auth/send-verification ─────────────────────────────────────────────
+
+router.post('/send-verification', authenticateJWT, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = await prisma.user.findUnique({ where: { id: req.user!.sub } });
+    if (!user) return next(createError('User not found.', 404, 'NOT_FOUND'));
+
+    if (user.emailVerified) {
+      return res.json({ message: 'Email is already verified.', alreadyVerified: true, user: safeUser(user) });
+    }
+
+    // 6-digit numeric verification code
+    const rawCode = crypto.randomInt(100000, 1000000).toString();
+    const tokenHash = crypto.createHash('sha256').update(rawCode).digest('hex');
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        verificationToken: tokenHash,
+        verificationTokenExpires: expiresAt,
+      },
+    });
+
+    logger.info({ email: user.email, code: rawCode }, '[AUTH] Email verification code generated');
+
+    res.json({
+      message: 'Verification code sent.',
+      expiresAt: expiresAt.toISOString(),
+      ...(process.env.NODE_ENV !== 'production' ? { devCode: rawCode } : {}),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ─── POST /auth/verify-email ──────────────────────────────────────────────────
+
+router.post('/verify-email', authenticateJWT, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { code } = verifyEmailSchema.parse(req.body);
+
+    const user = await prisma.user.findUnique({ where: { id: req.user!.sub } });
+    if (!user) return next(createError('User not found.', 404, 'NOT_FOUND'));
+
+    if (user.emailVerified) {
+      return res.json({ message: 'Email is already verified.', user: safeUser(user) });
+    }
+
+    if (!user.verificationToken || !user.verificationTokenExpires) {
+      return next(createError('No active verification code. Please request a new code.', 400, 'NO_CODE'));
+    }
+
+    if (new Date() > user.verificationTokenExpires) {
+      return next(createError('Verification code has expired. Please request a new code.', 400, 'EXPIRED_CODE'));
+    }
+
+    const providedHash = crypto.createHash('sha256').update(code).digest('hex');
+    const isValid = crypto.timingSafeEqual(
+      Buffer.from(providedHash),
+      Buffer.from(user.verificationToken)
+    );
+
+    if (!isValid) {
+      return next(createError('Invalid verification code.', 400, 'INVALID_CODE'));
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        emailVerified: true,
+        emailVerifiedAt: new Date(),
+        verificationToken: null,
+        verificationTokenExpires: null,
+      },
+    });
+
+    logger.info({ email: updated.email }, '[AUTH] Email verified successfully');
+
+    res.json({ message: 'Email successfully verified.', user: safeUser(updated) });
   } catch (err) {
     next(err);
   }

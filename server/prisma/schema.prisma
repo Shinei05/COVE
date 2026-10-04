@@ -27,9 +27,13 @@ model User {
   passwordHash String
   timeZone     String   @default("UTC")
   weekStartsOn Int      @default(1)
-  onboarded    Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  onboarded                Boolean   @default(false)
+  emailVerified            Boolean   @default(false)
+  emailVerifiedAt          DateTime?
+  verificationToken        String?
+  verificationTokenExpires DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
 
   // Relations
   calendars       CalendarSource[]

@@ -9,7 +9,8 @@ export const demoUser: User = {
   avatarInitials: 'AR',
   timeZone: LOCAL_ZONE,
   weekStartsOn: 1,
-  onboarded: true
+  onboarded: true,
+  emailVerified: true,
 };
 
 // Legacy demo fixture only; real authentication uses the server.
