@@ -3,6 +3,8 @@ import { CheckIcon, GripVerticalIcon, PlusIcon, XIcon } from 'lucide-react';
 import type { ChecklistItem } from '../../types/notes';
 import { uid } from '../../utils/id';
 import { cn } from '../../utils/cn';
+import { useSession } from '../../contexts/SessionContext';
+import { recordAccomplishment } from '../../utils/activityTracker';
 import { checklistMarkerIsChecked, stripChecklistMarker } from '../../utils/checklistText';
 
 export interface ChecklistEditorProps {
@@ -11,14 +13,27 @@ export interface ChecklistEditorProps {
 }
 
 export function ChecklistEditor({ items, onChange }: ChecklistEditorProps) {
+  const { user } = useSession();
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [dropPosition, setDropPosition] = useState<'before' | 'after' | null>(null);
 
   const done = items.filter((item) => item.done || checklistMarkerIsChecked(item.text)).length;
 
-  const update = (id: string, patch: Partial<ChecklistItem>) =>
+  const update = (id: string, patch: Partial<ChecklistItem>) => {
+    if (patch.done && user?.id) {
+      const item = items.find((i) => i.id === id);
+      if (item && item.text.trim()) {
+        recordAccomplishment(user.id, {
+          category: 'checklist',
+          title: item.text.trim(),
+          detail: 'Note checklist item',
+          link: '/notes',
+        });
+      }
+    }
     onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  };
 
   const addItem = (afterId?: string) => {
     const item: ChecklistItem = { id: uid('chk'), text: '', done: false };

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { XIcon } from 'lucide-react';
+import { EmailVerificationBanner } from '../auth/EmailVerificationBanner';
 import { WorkspaceStatus } from './WorkspaceStatus';
 import { Sidebar } from './Sidebar';
 import { AiFab } from '../ai/AiFab';
@@ -39,6 +40,7 @@ export function AppShell() {
         <TopBar onOpenDrawer={() => setDrawerOpen(true)} />
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          <EmailVerificationBanner />
           <WorkspaceStatus />
           <Outlet />
         </main>

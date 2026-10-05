@@ -33,6 +33,8 @@ interface ServerUser {
   timeZone: string;
   weekStartsOn: number;
   onboarded: boolean;
+  emailVerified?: boolean;
+  emailVerifiedAt?: string | null;
 }
 
 /** Map the server shape → frontend User (add derived avatarInitials). */
@@ -45,6 +47,8 @@ function toUser(s: ServerUser): User {
     timeZone: s.timeZone,
     weekStartsOn: s.weekStartsOn as 0 | 1,
     onboarded: s.onboarded,
+    emailVerified: Boolean(s.emailVerified),
+    emailVerifiedAt: s.emailVerifiedAt ?? null,
   };
 }
 
@@ -70,6 +74,8 @@ interface SessionValue {
     patch: Partial<Pick<User, 'name' | 'email' | 'timeZone' | 'weekStartsOn'>>
   ) => Promise<AuthResult>;
   changePassword: (current: string, next: string) => Promise<AuthResult>;
+  sendVerificationCode: () => Promise<{ ok: boolean; message: string; devCode?: string }>;
+  verifyEmailCode: (code: string) => Promise<AuthResult>;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -221,6 +227,38 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     [success, toastError]
   );
 
+  // ── email verification ────────────────────────────────────────────────────
+
+  const sendVerificationCode = useCallback(async (): Promise<{ ok: boolean; message: string; devCode?: string }> => {
+    try {
+      const res = await api.post<{ message: string; alreadyVerified?: boolean; devCode?: string; user?: ServerUser }>(
+        '/auth/send-verification'
+      );
+      if (res.alreadyVerified && res.user) {
+        setUser(toUser(res.user));
+      }
+      return { ok: true, message: res.message, devCode: res.devCode };
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Unable to send verification code.';
+      return { ok: false, message: msg };
+    }
+  }, []);
+
+  const verifyEmailCode = useCallback(
+    async (code: string): Promise<AuthResult> => {
+      try {
+        const res = await api.post<{ message: string; user: ServerUser }>('/auth/verify-email', { code });
+        setUser(toUser(res.user));
+        success('Email verified successfully');
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof ApiError ? err.message : 'Invalid or expired verification code.';
+        return { ok: false, message: msg };
+      }
+    },
+    [success]
+  );
+
   // ── context value ─────────────────────────────────────────────────────────
 
   const value = useMemo<SessionValue>(
@@ -236,8 +274,23 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       completeOnboarding,
       updateProfile,
       changePassword,
+      sendVerificationCode,
+      verifyEmailCode,
     }),
-    [user, loading, signIn, signUp, signOut, expireSession, registerBeforeSignOut, completeOnboarding, updateProfile, changePassword]
+    [
+      user,
+      loading,
+      signIn,
+      signUp,
+      signOut,
+      expireSession,
+      registerBeforeSignOut,
+      completeOnboarding,
+      updateProfile,
+      changePassword,
+      sendVerificationCode,
+      verifyEmailCode,
+    ]
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
