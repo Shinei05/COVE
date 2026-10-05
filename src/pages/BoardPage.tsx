@@ -4,6 +4,8 @@ import { ArrowLeftIcon, KanbanSquareIcon, PencilIcon, PlusIcon, StarIcon, Trash2
 import type { KanbanCard } from '../types/kanban';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { useConfirm } from '../contexts/ConfirmContext';
+import { useSession } from '../contexts/SessionContext';
+import { recordAccomplishment } from '../utils/activityTracker';
 import { PageHeader } from '../components/layout/PageHeader';
 import { BoardColumn } from '../components/kanban/BoardColumn';
 import { CardDialog } from '../components/kanban/CardDialog';
@@ -17,6 +19,7 @@ export function BoardPage() {
   const { boardId } = useParams<{boardId: string;}>();
   const navigate = useNavigate();
   const { confirm } = useConfirm();
+  const { user } = useSession();
   const {
     boards,
     cards,
@@ -118,9 +121,36 @@ export function BoardPage() {
             cards={boardCards.filter((c) => c.columnId === column.id)}
             onOpenCard={(card) => { setOpenCardId(card.id); setCardMode('view'); }}
             onEditCard={(card) => { setOpenCardId(card.id); setCardMode('edit'); }}
-            onToggleComplete={(card) => updateCard(card.id, { completed: !card.completed })}
+            onToggleComplete={(card) => {
+              const nextCompleted = !card.completed;
+              if (nextCompleted && user?.id) {
+                recordAccomplishment(user.id, {
+                  category: 'kanban',
+                  title: `Completed card: ${card.title}`,
+                  detail: `Board: ${board.name}`,
+                  link: `/boards/${board.id}`,
+                });
+              }
+              void updateCard(card.id, { completed: nextCompleted });
+            }}
             onAddCard={() => setCreatingColumnId(column.id)}
-            onMoveCard={(cardId, beforeCardId) => moveCard(cardId, column.id, beforeCardId)}
+            onMoveCard={(cardId, beforeCardId) => {
+              const movingCard = cards.find((c) => c.id === cardId);
+              const colTitle = column.title.toLowerCase();
+              if (
+                user?.id &&
+                movingCard &&
+                (colTitle.includes('done') || colTitle.includes('shipped') || colTitle.includes('closed'))
+              ) {
+                recordAccomplishment(user.id, {
+                  category: 'kanban',
+                  title: `Moved to ${column.title}: ${movingCard.title}`,
+                  detail: `Board: ${board.name}`,
+                  link: `/boards/${board.id}`,
+                });
+              }
+              void moveCard(cardId, column.id, beforeCardId);
+            }}
             onRename={() => setRenamingColumn(column.id)}
             onDelete={() => { void confirm({
               title: 'Delete this column?',

@@ -17,6 +17,7 @@ import { useAi } from '../contexts/AiContext';
 import { Switch } from '../components/ui/Switch';
 import { listModels, testConnection } from '../lib/ollamaClient';
 import { EmailVerificationModal } from '../components/auth/EmailVerificationModal';
+import { ActivityCalendar } from '../components/settings/ActivityCalendar';
 
 export function SettingsPage() {
   const { user, updateProfile, changePassword } = useSession();
@@ -183,6 +184,10 @@ export function SettingsPage() {
               </Button>
             </div>
           </form>
+        </Panel>
+
+        <Panel>
+          <ActivityCalendar />
         </Panel>
 
         <Panel>

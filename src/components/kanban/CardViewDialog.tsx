@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import type { Board, KanbanCard } from '../../types/kanban';
 import { useWorkspace } from '../../contexts/WorkspaceContext';
+import { useSession } from '../../contexts/SessionContext';
+import { recordAccomplishment } from '../../utils/activityTracker';
 import { Button } from '../ui/Button';
 import { cn } from '../../utils/cn';
 import { formatBytes } from '../../utils/files';
@@ -47,6 +49,7 @@ interface CardViewDialogProps {
 
 export function CardViewDialog({ open, card, board, onEdit, onClose }: CardViewDialogProps) {
   const { updateCard } = useWorkspace();
+  const { user } = useSession();
   const checklistSave = useAsyncTask();
   if (!card) return null;
 
@@ -55,9 +58,19 @@ export function CardViewDialog({ open, card, board, onEdit, onClose }: CardViewD
   const checklists = card.checklists ?? [];
   const due = card.dueDate ? dueBadge(card.dueDate, card.completed) : null;
   const toggleChecklistItem = (checklistId: string, itemId: string) => {
+    const list = checklists.find((c) => c.id === checklistId);
+    const item = list?.items.find((i) => i.id === itemId);
+    if (item && !item.done && user?.id) {
+      recordAccomplishment(user.id, {
+        category: 'kanban',
+        title: `Completed item: ${item.text}`,
+        detail: `Card: ${card.title}`,
+        link: `/boards/${board.id}`,
+      });
+    }
     void checklistSave.run(() => updateCard(card.id, { checklists: checklists.map((checklist) =>
-      checklist.id === checklistId ? { ...checklist, items: checklist.items.map((item) =>
-        item.id === itemId ? { ...item, done: !item.done } : item) } : checklist) }, { silentSuccess: true }));
+      checklist.id === checklistId ? { ...checklist, items: checklist.items.map((it) =>
+        it.id === itemId ? { ...it, done: !it.done } : it) } : checklist) }, { silentSuccess: true }));
   };
 
   return (
