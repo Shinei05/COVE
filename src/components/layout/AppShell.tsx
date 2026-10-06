@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Outlet } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { Outlet, useLocation } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { XIcon } from 'lucide-react';
 import { EmailVerificationBanner } from '../auth/EmailVerificationBanner';
 import { WorkspaceStatus } from './WorkspaceStatus';
@@ -14,7 +14,9 @@ import { TopBar } from './TopBar';
 export function AppShell() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { openCommandBar, isConfigured } = useAi();
-  const { signingOut } = useWorkspace();
+  const { signingOut, loading: workspaceLoading } = useWorkspace();
+  const location = useLocation();
+  const reduceMotion = useReducedMotion();
 
   // ── Ctrl+K / Cmd+K → open AI command bar ──────────────────────────────────
   useEffect(() => {
@@ -39,10 +41,21 @@ export function AppShell() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <TopBar onOpenDrawer={() => setDrawerOpen(true)} />
 
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {workspaceLoading && <div role="status" aria-label="Loading workspace" className="cove-loading-track absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden bg-accent-soft"><span className="cove-loading-indicator block h-full w-1/3 bg-accent" /></div>}
           <EmailVerificationBanner />
           <WorkspaceStatus />
-          <Outlet />
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={location.pathname}
+              className="flex min-h-0 flex-1 flex-col"
+              initial={reduceMotion ? false : { opacity: 0, y: 7 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduceMotion ? undefined : { opacity: 0, y: -4 }}
+              transition={{ duration: reduceMotion ? 0 : 0.16, ease: 'easeOut' }}>
+              <Outlet />
+            </motion.div>
+          </AnimatePresence>
         </main>
       </div>
 

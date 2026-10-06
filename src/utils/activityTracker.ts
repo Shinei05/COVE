@@ -1,6 +1,7 @@
 import {
   addDays,
   differenceInCalendarDays,
+  endOfYear,
   endOfWeek,
   format,
   isAfter,
@@ -8,6 +9,7 @@ import {
   isSameDay,
   parseISO,
   startOfDay,
+  startOfYear,
   startOfWeek,
   subDays,
   subMonths,
@@ -257,6 +259,7 @@ export function buildActivityGrid(params: {
   activities: ActivityItem[];
   startDate: Date;
   endDate: Date;
+  statsEndDate?: Date;
   categoryFilter: 'all' | ActivityCategory;
   weekStartsOn: 0 | 1;
 }): {
@@ -265,7 +268,8 @@ export function buildActivityGrid(params: {
   stats: ActivityStreakStats;
   totalDays: number;
 } {
-  const { activities, startDate, endDate, categoryFilter, weekStartsOn } = params;
+  const { activities, startDate, endDate, statsEndDate, categoryFilter, weekStartsOn } = params;
+  const statsCutoff = statsEndDate && isBefore(statsEndDate, endDate) ? startOfDay(statsEndDate) : startOfDay(endDate);
 
   // Filter activities if a specific category is requested
   const filtered =
@@ -320,7 +324,7 @@ export function buildActivityGrid(params: {
 
     const total = dayItems.length;
 
-    if (isWithinTargetRange && total > 0) {
+    if (isWithinTargetRange && !isAfter(currentDay, statsCutoff) && total > 0) {
       totalAccomplishments += total;
       calendarTotal += calCount;
       kanbanTotal += kanCount;
@@ -379,9 +383,9 @@ export function buildActivityGrid(params: {
   }
 
   // Calculate streaks
-  const { currentStreak, longestStreak } = calculateStreaks(dateMap, endDate);
+  const { currentStreak, longestStreak } = calculateStreaks(dateMap, statsCutoff);
 
-  const totalRangeDays = Math.max(1, differenceInCalendarDays(endDate, startDate) + 1);
+  const totalRangeDays = Math.max(1, differenceInCalendarDays(statsCutoff, startDate) + 1);
   const completionRatePct = Math.round((activeDaysCount / totalRangeDays) * 100);
 
   const stats: ActivityStreakStats = {
@@ -447,12 +451,15 @@ function calculateStreaks(
 }
 
 /**
- * Helper to compute the date range based on month duration (3, 6, 12 months)
+ * Show the current calendar year for 12M; shorter ranges roll back from today.
  */
 export function getActivityDateRange(monthsCount: 3 | 6 | 12, anchorDate = new Date()): {
   startDate: Date;
   endDate: Date;
 } {
+  if (monthsCount === 12) {
+    return { startDate: startOfYear(anchorDate), endDate: endOfYear(anchorDate) };
+  }
   const endDate = startOfDay(anchorDate);
   const startDate = startOfDay(subMonths(endDate, monthsCount));
   return { startDate, endDate };

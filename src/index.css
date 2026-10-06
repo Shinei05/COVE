@@ -278,3 +278,13 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+@keyframes cove-loading-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(400%); }
+}
+.cove-loading-indicator {
+  animation: cove-loading-sweep 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cove-loading-indicator { animation: none; width: 100%; }
+}

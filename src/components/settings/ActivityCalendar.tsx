@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { format, isSameDay } from 'date-fns';
 import {
@@ -34,8 +34,10 @@ export function ActivityCalendar({ className }: ActivityCalendarProps) {
 
   const [categoryFilter, setCategoryFilter] = useState<'all' | ActivityCategory>('all');
   const [monthsCount, setMonthsCount] = useState<TimeRangeOption>(12);
-  const [selectedDay, setSelectedDay] = useState<DayActivity | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [liveTrigger, setLiveTrigger] = useState(0);
+  const calendarScrollRef = useRef<HTMLDivElement>(null);
+  const today = useMemo(() => new Date(), []);
 
   // Listen to live accomplishment notifications
   useEffect(() => {
@@ -62,8 +64,8 @@ export function ActivityCalendar({ className }: ActivityCalendarProps) {
 
   // Compute date range
   const { startDate, endDate } = useMemo(() => {
-    return getActivityDateRange(monthsCount);
-  }, [monthsCount]);
+    return getActivityDateRange(monthsCount, today);
+  }, [monthsCount, today]);
 
   // Generate grid structure
   const { weeks, monthHeaders, stats } = useMemo(() => {
@@ -71,10 +73,11 @@ export function ActivityCalendar({ className }: ActivityCalendarProps) {
       activities: allActivities,
       startDate,
       endDate,
+      statsEndDate: today,
       categoryFilter,
       weekStartsOn,
     });
-  }, [allActivities, startDate, endDate, categoryFilter, weekStartsOn]);
+  }, [allActivities, startDate, endDate, today, categoryFilter, weekStartsOn]);
 
 
   // Day of week labels based on weekStartsOn
@@ -153,7 +156,20 @@ export function ActivityCalendar({ className }: ActivityCalendarProps) {
     return 'bg-blue-900 border-blue-950';
   };
 
-  const activeInspectDay = selectedDay;
+  const days = weeks.flat();
+  const todayKey = format(today, 'yyyy-MM-dd');
+  const startKey = format(startDate, 'yyyy-MM-dd');
+  const latestActivityDay = [...days].reverse().find((day) => day.total > 0 && day.date >= startKey && day.date <= todayKey) ?? null;
+  const focusDay = latestActivityDay ?? days.find((day) => day.date === todayKey) ?? days[days.length - 1];
+  const activeInspectDay = (selectedDate ? days.find((day) => day.date === selectedDate) : null) ?? latestActivityDay;
+
+  useLayoutEffect(() => {
+    const viewport = calendarScrollRef.current;
+    if (!viewport || !focusDay) return;
+    const cell = viewport.querySelector<HTMLElement>(`[data-activity-date="${focusDay.date}"]`);
+    if (!cell) return;
+    viewport.scrollLeft += cell.getBoundingClientRect().right - viewport.getBoundingClientRect().right + 24;
+  }, [focusDay?.date, monthsCount]);
 
   return (
     <div className={cn('flex flex-col gap-4', className)}>
@@ -180,7 +196,7 @@ export function ActivityCalendar({ className }: ActivityCalendarProps) {
             <button
               key={range}
               type="button"
-              onClick={() => setMonthsCount(range)}
+              onClick={() => { setMonthsCount(range); setSelectedDate(null); }}
               className={cn(
                 'rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors duration-150',
                 monthsCount === range
@@ -188,7 +204,7 @@ export function ActivityCalendar({ className }: ActivityCalendarProps) {
                   : 'text-ink-muted hover:text-ink'
               )}
             >
-              {range}M
+              {range === 12 ? 'Jan–Dec' : `${range}M`}
             </button>
           ))}
         </div>
@@ -307,7 +323,7 @@ export function ActivityCalendar({ className }: ActivityCalendarProps) {
 
       {/* ── Heatmap Grid Container ─────────────────────────────────────────── */}
       <div className="relative rounded-xl border border-line bg-surface-alt/70 p-3 sm:p-4">
-        <div className="overflow-x-auto pb-2 pt-1">
+        <div ref={calendarScrollRef} className="overflow-x-auto pb-2 pt-1">
           <div className="inline-block min-w-full">
             {/* Month labels row */}
             <div className="relative mb-1.5 flex h-4 text-[10.5px] font-medium text-ink-subtle">
@@ -342,17 +358,18 @@ export function ActivityCalendar({ className }: ActivityCalendarProps) {
                 {weeks.map((week, wIdx) => (
                   <div key={wIdx} className="flex flex-col gap-[3px]">
                     {week.map((day) => {
-                      const isSelected = selectedDay?.date === day.date;
-                      const isToday = isSameDay(day.dateObj, new Date());
+                      const isSelected = activeInspectDay?.date === day.date;
+                      const isToday = isSameDay(day.dateObj, today);
 
                       return (
                         <button
                           key={day.date}
+                          data-activity-date={day.date}
                           type="button"
                           tabIndex={0}
                           title={`${day.total} ${day.total === 1 ? 'accomplishment' : 'accomplishments'} on ${format(day.dateObj, 'EEE, MMM d, yyyy')}`}
                           aria-label={`${day.total} accomplishments on ${format(day.dateObj, 'MMMM d, yyyy')}`}
-                          onClick={() => setSelectedDay(day)}
+                          onClick={() => setSelectedDate(day.date)}
                           className={cn(
                             'h-3 w-3 rounded-[3px] border transition-transform duration-100 ease-out sm:h-[13px] sm:w-[13px]',
                             getCellClasses(day),
@@ -409,7 +426,7 @@ export function ActivityCalendar({ className }: ActivityCalendarProps) {
                 <h3 className="text-[13.5px] font-semibold text-ink">
                   {format(activeInspectDay.dateObj, 'EEEE, MMMM d, yyyy')}
                 </h3>
-                {isSameDay(activeInspectDay.dateObj, new Date()) && (
+                {isSameDay(activeInspectDay.dateObj, today) && (
                   <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-medium text-accent">
                     Today
                   </span>
