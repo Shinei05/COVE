@@ -1,4 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
 import type { ThemeId } from './types/account';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { SessionProvider, useSession } from './contexts/SessionContext';
@@ -73,6 +74,7 @@ export interface AppProps {
 
 export function App({ theme }: AppProps) {
   return (
+    <MotionConfig reducedMotion="user">
     <ThemeProvider initialTheme={theme}>
       <ToastProvider>
         <ConfirmProvider>
@@ -89,5 +91,6 @@ export function App({ theme }: AppProps) {
         </ConfirmProvider>
       </ToastProvider>
     </ThemeProvider>
+    </MotionConfig>
   );
 }

@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { AlignLeftIcon, CalendarClockIcon, CheckIcon, CheckSquareIcon, LinkIcon, PaperclipIcon, PencilIcon } from 'lucide-react';
 import type { BoardLabel, KanbanCard } from '../../types/kanban';
@@ -14,6 +15,7 @@ export interface CardTileProps {
   onDragOverCard: (event: React.DragEvent<HTMLElement>) => void;
   onDropOnCard: (event: React.DragEvent<HTMLElement>) => void;
   isDropTarget: boolean;
+  isLifted: boolean;
 }
 
 function dueTone(dueDate: string, completed: boolean) {
@@ -34,8 +36,10 @@ export function CardTile({
   onDragStart,
   onDragOverCard,
   onDropOnCard,
-  isDropTarget
+  isDropTarget,
+  isLifted
 }: CardTileProps) {
+  const reduceMotion = useReducedMotion();
   const cardLabels = labels.filter((label) => card.labelIds.includes(label.id));
   const due = card.dueDate ? dueTone(card.dueDate, card.completed) : null;
   const hasDescription = Boolean(card.description.trim());
@@ -45,9 +49,17 @@ export function CardTile({
   const checklistsComplete = checklistTotal > 0 && checklistDone === checklistTotal;
 
   return (
-    <li
+    <motion.li
+      data-kanban-card={card.id}
+      aria-hidden={isLifted || undefined}
+      layout={!reduceMotion && !isLifted}
+      layoutId={reduceMotion || isLifted ? undefined : `kanban-card-${card.id}`}
+      initial={reduceMotion ? false : { opacity: 0, scale: 0.98 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={reduceMotion ? undefined : { opacity: 0, scale: 0.98 }}
+      transition={{ layout: { type: 'spring', stiffness: 420, damping: 36 }, opacity: { duration: 0.14 }, scale: { duration: 0.14 } }}
       draggable
-      onDragStart={onDragStart}
+      onDragStartCapture={onDragStart}
       onDragOver={onDragOverCard}
       onDrop={onDropOnCard}
       onClick={(event) => {
@@ -56,6 +68,7 @@ export function CardTile({
       className={cn(
         'group cursor-pointer rounded-lg border border-line bg-surface p-3 shadow-soft transition-colors duration-150 ease-out hover:border-line-strong active:cursor-grabbing',
         isDropTarget && 'border-accent',
+        isLifted && 'invisible pointer-events-none absolute',
         card.completed && 'opacity-70'
       )}>
 
@@ -140,6 +153,6 @@ export function CardTile({
         }
         </div>
       }
-    </li>);
+    </motion.li>);
 
 }

@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import type { Board, BoardColumn as ColumnType, KanbanCard } from '../../types/kanban';
 import { CardTile } from './CardTile';
@@ -9,6 +10,10 @@ export interface BoardColumnProps {
   board: Board;
   column: ColumnType;
   cards: KanbanCard[];
+  draggingCard: { id: string; height: number } | null;
+  pendingCardIds: ReadonlySet<string>;
+  onDragCardStart: (id: string, height: number) => void;
+  onDragCardEnd: () => void;
   onOpenCard: (card: KanbanCard) => void;
   onEditCard: (card: KanbanCard) => void;
   onToggleComplete: (card: KanbanCard) => void;
@@ -24,6 +29,10 @@ export function BoardColumn({
   board,
   column,
   cards,
+  draggingCard,
+  pendingCardIds,
+  onDragCardStart,
+  onDragCardEnd,
   onOpenCard,
   onEditCard,
   onToggleComplete,
@@ -33,35 +42,68 @@ export function BoardColumn({
   onDelete
 }: BoardColumnProps) {
   const [overColumn, setOverColumn] = useState(false);
-  const [overCardId, setOverCardId] = useState<string | null>(null);
+  const [previewBeforeId, setPreviewBeforeId] = useState<string | null | undefined>(undefined);
+  const dragStartFrame = useRef<number | null>(null);
+  const reduceMotion = useReducedMotion();
 
   const readId = (event: React.DragEvent) => event.dataTransfer.getData(DRAG_TYPE);
+  const clearPreview = () => {
+    setOverColumn(false);
+    setPreviewBeforeId(undefined);
+  };
+  const dropCard = (event: React.DragEvent, beforeId: string | null) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const id = readId(event);
+    clearPreview();
+    onDragCardEnd();
+    if (id && id !== beforeId) onMoveCard(id, beforeId);
+  };
+  const dropPreview = (beforeId: string | null) => (
+    <motion.li
+      key={`preview-${beforeId ?? 'end'}`}
+      aria-hidden="true"
+      className="shrink-0 rounded-lg border-2 border-dashed border-accent/60 bg-accent-soft/70"
+      initial={reduceMotion ? false : { height: 0, opacity: 0 }}
+      animate={{ height: draggingCard?.height ?? 72, opacity: 1 }}
+      exit={reduceMotion ? undefined : { height: 0, opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : 0.18, ease: 'easeOut' }}
+      onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); }}
+      onDrop={(event) => dropCard(event, beforeId)}
+    />
+  );
+  const showPreview = Boolean(draggingCard && overColumn && previewBeforeId !== undefined);
 
   return (
-    <section
+    <motion.section
       aria-label={column.title}
       onDragOver={(e) => {
+        if (!draggingCard) return;
         e.preventDefault();
         setOverColumn(true);
+        if (!(e.target as HTMLElement).closest('[data-kanban-card]')) setPreviewBeforeId(null);
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-          setOverColumn(false);
-          setOverCardId(null);
+        const bounds = e.currentTarget.getBoundingClientRect();
+        if (e.clientX < bounds.left || e.clientX > bounds.right ||
+            e.clientY < bounds.top || e.clientY > bounds.bottom) {
+          clearPreview();
         }
       }}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOverColumn(false);
-        setOverCardId(null);
-        const id = readId(e);
-        if (id) onMoveCard(id, null);
+      onDragEndCapture={() => {
+        if (dragStartFrame.current !== null) cancelAnimationFrame(dragStartFrame.current);
+        dragStartFrame.current = null;
+        clearPreview();
+        onDragCardEnd();
       }}
+      onDrop={(e) => dropCard(e, null)}
       className={cn(
         'flex w-[288px] shrink-0 flex-col rounded-xl border bg-surface-alt transition-colors duration-150 ease-out',
         'max-h-full',
-        overColumn ? 'border-accent' : 'border-line'
-      )}>
+        draggingCard && overColumn ? 'border-accent' : 'border-line'
+      )}
+      animate={{ backgroundColor: draggingCard && overColumn ? 'var(--cove-accent-soft)' : 'var(--cove-surface-alt)' }}
+      transition={{ duration: reduceMotion ? 0 : 0.16 }}>
       
       <header className="flex items-center gap-2 px-3 py-2.5">
         <h3 className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">{column.title}</h3>
@@ -77,34 +119,39 @@ export function BoardColumn({
         
       </header>
 
-      <ul className="flex min-h-[2rem] flex-1 flex-col gap-2 overflow-y-auto px-2.5 pb-2">
-        {cards.map((card) =>
+      <ul className="relative flex min-h-[2rem] flex-1 flex-col gap-2 overflow-y-auto px-2.5 pb-2">
+        <AnimatePresence initial={false}>
+        {cards.flatMap((card) => [
+        ...(showPreview && previewBeforeId === card.id ? [dropPreview(card.id)] : []),
         <CardTile
           key={card.id}
           card={card}
           labels={board.labels}
-          isDropTarget={overCardId === card.id}
+          isDropTarget={showPreview && previewBeforeId === card.id}
+          isLifted={draggingCard?.id === card.id || pendingCardIds.has(card.id)}
           onOpen={() => onOpenCard(card)}
           onEdit={() => onEditCard(card)}
           onToggleComplete={() => onToggleComplete(card)}
           onDragStart={(e) => {
             e.dataTransfer.effectAllowed = 'move';
             e.dataTransfer.setData(DRAG_TYPE, card.id);
+            const height = e.currentTarget.getBoundingClientRect().height;
+            // Let the browser capture its native drag image before lifting the source.
+            dragStartFrame.current = requestAnimationFrame(() => {
+              dragStartFrame.current = null;
+              onDragCardStart(card.id, height);
+            });
           }}
           onDragOverCard={(e) => {
+            if (!draggingCard) return;
             e.preventDefault();
-            setOverCardId(card.id);
+            setPreviewBeforeId(draggingCard.id === card.id ? undefined : card.id);
           }}
-          onDropOnCard={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setOverColumn(false);
-            setOverCardId(null);
-            const id = readId(e);
-            if (id && id !== card.id) onMoveCard(id, card.id);
-          }} />
+          onDropOnCard={(e) => dropCard(e, card.id)} />
 
-        )}
+        ])}
+        {showPreview && previewBeforeId === null && dropPreview(null)}
+        </AnimatePresence>
       </ul>
 
       <div className="px-2.5 pb-2.5">
@@ -117,6 +164,6 @@ export function BoardColumn({
           Add a card
         </button>
       </div>
-    </section>);
+    </motion.section>);
 
 }
