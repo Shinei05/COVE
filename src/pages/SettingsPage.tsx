@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckIcon, Loader2Icon, SparklesIcon, WifiIcon, WifiOffIcon } from 'lucide-react';
+import { CheckCircle2, CheckIcon, Loader2Icon, ShieldAlert, SparklesIcon, WifiIcon, WifiOffIcon } from 'lucide-react';
 import type { ThemeId } from '../types/account';
 import { THEMES } from '../data/themes';
 import { useSession } from '../contexts/SessionContext';
@@ -16,6 +16,8 @@ import { cn } from '../utils/cn';
 import { useAi } from '../contexts/AiContext';
 import { Switch } from '../components/ui/Switch';
 import { listModels, testConnection } from '../lib/ollamaClient';
+import { EmailVerificationModal } from '../components/auth/EmailVerificationModal';
+import { ActivityCalendar } from '../components/settings/ActivityCalendar';
 
 export function SettingsPage() {
   const { user, updateProfile, changePassword } = useSession();
@@ -23,6 +25,7 @@ export function SettingsPage() {
 
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
+  const [verificationModalOpen, setVerificationModalOpen] = useState(false);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [passwordMessage, setPasswordMessage] = useState<{ok: boolean;text: string;} | null>(null);
@@ -117,7 +120,24 @@ export function SettingsPage() {
             <Avatar initials={user.avatarInitials} size="lg" />
             <div className="min-w-0">
               <h2 className="text-[15px] font-semibold text-ink">{user.name}</h2>
-              <p className="text-[13px] text-ink-muted">{user.email}</p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                <p className="text-[13px] text-ink-muted">{user.email}</p>
+                {user.emailVerified ? (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-ok/30 bg-ok-soft px-2 py-0.5 text-[11px] font-medium text-ok">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Verified
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setVerificationModalOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-full border border-warn/35 bg-warn-soft px-2.5 py-0.5 text-[11px] font-medium text-warn transition-colors hover:bg-warn-soft/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <ShieldAlert className="h-3 w-3" />
+                    Unverified · Verify now
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -164,6 +184,10 @@ export function SettingsPage() {
               </Button>
             </div>
           </form>
+        </Panel>
+
+        <Panel>
+          <ActivityCalendar />
         </Panel>
 
         <Panel>
@@ -373,6 +397,11 @@ export function SettingsPage() {
           </div>
         </Panel>
       </div>
-    </div>);
 
+      <EmailVerificationModal
+        open={verificationModalOpen}
+        onClose={() => setVerificationModalOpen(false)}
+      />
+    </div>
+  );
 }

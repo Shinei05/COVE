@@ -5,6 +5,8 @@ import {
   CheckIcon,
   ArrowUpIcon,
   AlertCircleIcon,
+  CalendarIcon,
+  CheckSquareIcon,
   CircleIcon,
   CopyIcon,
   FileTextIcon,
@@ -34,10 +36,39 @@ import type { AiChatTurn } from '../../lib/aiChatHistory';
 type Phase = 'input' | 'executing' | 'loading' | 'preview' | 'success' | 'error';
 
 const MAX_WORDS = 1000;
-const SUGGESTIONS = [
-  { label: 'Plan my day', prompt: 'What should I focus on today based on my calendar and open cards?' },
-  { label: 'Find overdue work', prompt: 'Which cards are overdue, and what should I prioritize?' },
-  { label: 'Summarize my week', prompt: 'Summarize my upcoming events and important tasks this week.' },
+
+interface WorkspaceSuggestion {
+  icon: typeof CalendarIcon;
+  category: string;
+  title: string;
+  prompt: string;
+}
+
+const WORKSPACE_SUGGESTIONS: WorkspaceSuggestion[] = [
+  {
+    icon: CalendarIcon,
+    category: 'Agenda',
+    title: 'Review today’s focus',
+    prompt: 'What should I focus on today based on my calendar and open cards?',
+  },
+  {
+    icon: AlertCircleIcon,
+    category: 'Tasks',
+    title: 'Audit overdue work',
+    prompt: 'Which cards are overdue across my boards, and what should I prioritize?',
+  },
+  {
+    icon: SparklesIcon,
+    category: 'Weekly briefing',
+    title: 'Synthesize my week',
+    prompt: 'Summarize my upcoming events, meetings, and major deadlines this week.',
+  },
+  {
+    icon: CheckSquareIcon,
+    category: 'Board review',
+    title: 'Unblock active tasks',
+    prompt: 'Look at my boards and help me identify cards without due dates or pending progress.',
+  },
 ];
 
 function countWords(str: string): number {
@@ -77,23 +108,47 @@ function ActionProgressList({ actions, results, workspace }: {
 }
 
 function ChatHistory({ turns }: { turns: AiChatTurn[] }) {
-  return <div className="mx-auto max-w-[680px] space-y-5" aria-label="AI chat history">
-    {turns.map((turn) => <div key={turn.id} className="space-y-3">
-      <div className="ml-auto max-w-[88%] whitespace-pre-wrap rounded-2xl rounded-tr-md bg-accent-soft px-4 py-3 text-[13px] leading-relaxed text-ink sm:max-w-[75%]">
-        {turn.prompt}
-      </div>
-      <div className="flex items-start gap-3">
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent"><SparklesIcon className="h-4 w-4" aria-hidden="true" /></span>
-        <div className="min-w-0 flex-1 rounded-2xl rounded-tl-md border border-line bg-surface px-4 py-3 shadow-soft">
-          {turn.reply && <AiMessageContent text={turn.reply} />}
-          {turn.actionSummaries.length > 0 && <div className={cn('text-[11.5px] text-ink-muted', turn.reply && 'mt-3 border-t border-line pt-3')}>
-            <p className="font-semibold text-ink">{turn.status === 'applied' ? 'Changes applied' : turn.status === 'partial' ? 'Some changes applied' : 'Changes not applied'}</p>
-            <ul className="mt-1 list-disc space-y-0.5 pl-4">{turn.actionSummaries.map((summary, index) => <li key={index}>{summary}</li>)}</ul>
-          </div>}
+  return (
+    <div className="mx-auto max-w-[680px] space-y-6" aria-label="AI chat history">
+      {turns.map((turn) => (
+        <div key={turn.id} className="space-y-3.5">
+          {/* User message bubble */}
+          <div className="ml-auto max-w-[88%] whitespace-pre-wrap rounded-2xl rounded-tr-sm border border-accent/25 bg-accent-soft/85 px-4 py-3 text-[13px] leading-relaxed text-ink shadow-soft sm:max-w-[78%]">
+            {turn.prompt}
+          </div>
+
+          {/* Assistant reply */}
+          <div className="flex items-start gap-3">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-accent/20 bg-accent-soft text-accent shadow-xs">
+              <SparklesIcon className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-line bg-surface p-4 sm:p-5 shadow-soft">
+              <div className="mb-2 flex items-center justify-between border-b border-line/50 pb-2">
+                <span className="text-[11.5px] font-semibold text-ink">Cove AI</span>
+              </div>
+              {turn.reply && <AiMessageContent text={turn.reply} />}
+              {turn.actionSummaries.length > 0 && (
+                <div className={cn('mt-3.5 rounded-xl border border-line bg-surface-alt p-3 text-[11.5px] text-ink-muted')}>
+                  <p className="font-semibold text-ink">
+                    {turn.status === 'applied'
+                      ? 'Changes applied'
+                      : turn.status === 'partial'
+                      ? 'Some changes applied'
+                      : 'Changes not applied'}
+                  </p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                    {turn.actionSummaries.map((summary, index) => (
+                      <li key={index}>{summary}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
-      </div>
-    </div>)}
-  </div>;
+      ))}
+    </div>
+  );
 }
 
 export function AiCommandBar() {
@@ -385,32 +440,70 @@ export function AiCommandBar() {
       ? `Create ${actions.length === 1 ? 'item' : `${actions.length} items`}`
       : `Apply ${actions.length === 1 ? 'change' : `${actions.length} changes`}`;
 
-  const composer = <div className="shrink-0 border-t border-line bg-surface-alt px-4 py-4 sm:px-6">
-    <div className="rounded-2xl border border-line-strong bg-surface px-4 py-3 shadow-soft focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/15">
-      <textarea ref={textareaRef} id="ai-command-input" rows={2} value={prompt}
-        onChange={handlePromptChange}
-        onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void handleSubmit(); } }}
-        placeholder="Ask Cove AI anything about your workspace…"
-        disabled={phase === 'loading'}
-        className="max-h-[180px] min-h-[48px] w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-ink placeholder:text-ink-subtle focus:outline-none disabled:opacity-60"
-      />
-      <div className="mt-2 flex items-center justify-between gap-3">
-        <span className="text-[10.5px] text-ink-subtle">
-          {phase === 'preview' && actions.length > 0 ? 'Sending a message skips the proposed changes' : 'Enter to send · Shift + Enter for a new line'}
-        </span>
-        <div className="flex items-center gap-2">
-          <span className={cn('text-[10.5px] tabular-nums text-ink-subtle', wordCount >= 900 && 'text-warn', wordCount >= 1000 && 'text-danger')}>
-            {wordCount} / 1,000
-          </span>
-          <button type="button" onClick={() => { void handleSubmit(); }} disabled={!prompt.trim() || phase === 'loading'}
-            aria-label="Send message"
-            className="grid h-8 w-8 place-items-center rounded-lg bg-accent text-accent-ink transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40">
-            {phase === 'loading' ? <Loader2Icon className="h-4 w-4 animate-spin" /> : <ArrowUpIcon className="h-4 w-4" />}
-          </button>
+  const composer = (
+    <div className="shrink-0 border-t border-line bg-surface-alt/75 px-4 py-3.5 sm:px-6 backdrop-blur-md">
+      <div className="rounded-2xl border border-line-strong bg-surface p-3 sm:p-3.5 shadow-card transition-all duration-150 focus-within:border-accent/80 focus-within:ring-2 focus-within:ring-accent/15">
+        <textarea
+          ref={textareaRef}
+          id="ai-command-input"
+          rows={2}
+          value={prompt}
+          onChange={handlePromptChange}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault();
+              void handleSubmit();
+            }
+          }}
+          placeholder="Ask Cove AI anything about your workspace…"
+          disabled={phase === 'loading'}
+          className="max-h-[180px] min-h-[48px] w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-ink placeholder:text-ink-subtle focus:outline-none disabled:opacity-60"
+        />
+        <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-line/50 pt-2.5">
+          <div className="flex items-center gap-2 text-[11px] text-ink-subtle">
+            {phase === 'preview' && actions.length > 0 ? (
+              <span className="flex items-center gap-1 font-medium text-warn">
+                <AlertCircleIcon className="h-3.5 w-3.5" />
+                Sending skips proposed changes
+              </span>
+            ) : (
+              <span className="hidden sm:inline-flex items-center gap-1">
+                <kbd className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">Enter</kbd>
+                <span>to send</span>
+                <span className="mx-1 text-ink-subtle">·</span>
+                <kbd className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">Shift + Enter</kbd>
+                <span>new line</span>
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <span
+              className={cn(
+                'text-[11px] tabular-nums font-medium',
+                wordCount >= 900 ? 'text-warn' : wordCount >= 1000 ? 'text-danger' : 'text-ink-subtle'
+              )}
+            >
+              {wordCount} / 1,000
+            </span>
+            <button
+              type="button"
+              onClick={() => { void handleSubmit(); }}
+              disabled={!prompt.trim() || phase === 'loading'}
+              aria-label="Send message"
+              className="grid h-8 w-8 place-items-center rounded-xl bg-accent text-accent-ink shadow-sm transition-colors duration-150 hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {phase === 'loading' ? (
+                <Loader2Icon className="h-4 w-4 animate-spin" />
+              ) : (
+                <ArrowUpIcon className="h-4 w-4" />
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>
-  </div>;
+  );
 
   // ─── Render ─────────────────────────────────────────────────────────────────
 
@@ -432,30 +525,59 @@ export function AiCommandBar() {
             role="dialog"
             aria-modal="true"
             aria-label="Cove AI"
-            className="relative z-10 flex max-h-[calc(100dvh-1.5rem)] w-full max-w-[820px] flex-col overflow-hidden rounded-[24px] border border-line bg-surface shadow-pop sm:max-h-[min(84vh,790px)]"
-            initial={{ opacity: 0, scale: 0.97, y: 12 }}
+            className="relative z-10 flex max-h-[calc(100dvh-1.5rem)] w-full max-w-[840px] flex-col overflow-hidden rounded-[26px] border border-line bg-surface shadow-pop sm:max-h-[min(86vh,820px)]"
+            initial={{ opacity: 0, scale: 0.96, y: 14 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.98, y: 8 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
+            exit={{ opacity: 0, scale: 0.97, y: 10 }}
+            transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
           >
-            <header className="flex shrink-0 items-center gap-3 border-b border-line bg-surface px-5 py-4 sm:px-6">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent">
-                <SparklesIcon className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <h2 className="text-[15px] font-semibold leading-tight text-ink">Cove AI</h2>
-                <p className="mt-0.5 text-[11.5px] text-ink-muted">Ask about your workspace or prepare changes</p>
+            <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-5 py-3.5 sm:px-6">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-accent/25 bg-accent-soft text-accent shadow-soft">
+                  <SparklesIcon className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-[15px] font-semibold tracking-tight text-ink leading-tight">Cove AI</h2>
+                    <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">
+                      Assistant
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate text-[11.5px] text-ink-muted">
+                    Workspace co-pilot for calendar, boards, notes & files
+                  </p>
+                </div>
               </div>
-              {config.ollamaModel && <span className="hidden max-w-[150px] truncate rounded-full border border-line bg-surface-alt px-2.5 py-1 text-[10.5px] font-medium text-ink-muted sm:block" title={config.ollamaModel}>{config.ollamaModel}</span>}
-              <button type="button" onClick={handleNewChat} disabled={phase === 'executing'}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[11.5px] font-medium text-ink-muted hover:bg-sunken hover:text-ink disabled:opacity-40">
-                <PlusIcon className="h-3.5 w-3.5" aria-hidden="true" /> New chat
-              </button>
-              <button type="button" aria-label="Close Cove AI" onClick={() => { if (!executing.current) closeCommandBar(); }}
-                disabled={phase === 'executing'}
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-subtle transition-colors hover:bg-sunken hover:text-ink disabled:opacity-40">
-                <XIcon className="h-4 w-4" />
-              </button>
+
+              <div className="flex shrink-0 items-center gap-2">
+                {config.ollamaModel && (
+                  <div
+                    className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-alt px-2.5 py-1 text-[11px] font-medium text-ink-muted shadow-xs"
+                    title={`Connected model: ${config.ollamaModel}`}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+                    <span className="max-w-[130px] truncate">{config.ollamaModel.split(':')[0]}</span>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={handleNewChat}
+                  disabled={phase === 'executing'}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 text-[11.5px] font-medium text-ink transition-colors hover:bg-sunken hover:border-line-strong disabled:opacity-40 shadow-soft"
+                >
+                  <PlusIcon className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
+                  <span className="hidden sm:inline">New chat</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Close Cove AI"
+                  onClick={() => { if (!executing.current) closeCommandBar(); }}
+                  disabled={phase === 'executing'}
+                  className="grid h-8 w-8 place-items-center rounded-xl text-ink-subtle transition-colors hover:bg-sunken hover:text-ink disabled:opacity-40"
+                >
+                  <XIcon className="h-4 w-4" />
+                </button>
+              </div>
             </header>
 
             {(phase === 'input' || phase === 'loading') && (
@@ -463,31 +585,75 @@ export function AiCommandBar() {
                 <div ref={historyRef} className="min-h-0 overflow-y-auto px-5 py-6 sm:px-8 sm:py-8">
                   {chatTurns.length > 0 && <ChatHistory turns={chatTurns} />}
                   {phase === 'input' && chatTurns.length === 0 ? (
-                    <div className="mx-auto max-w-[640px] py-4 sm:py-8">
-                      <span className="grid h-12 w-12 place-items-center rounded-2xl border border-accent/20 bg-accent-soft text-accent">
-                        <MessageSquareTextIcon className="h-6 w-6" aria-hidden="true" />
-                      </span>
-                      <h3 className="mt-5 text-[22px] font-semibold tracking-tight text-ink">What can I help with?</h3>
-                      <p className="mt-2 max-w-[500px] text-[13px] leading-relaxed text-ink-muted">
-                        Ask a question, get a clear summary, or review changes before anything is saved.
-                      </p>
-                      <div className="mt-7 flex flex-wrap gap-2">
-                        {SUGGESTIONS.map((suggestion) => <button key={suggestion.label} type="button"
-                          onClick={() => { setPrompt(suggestion.prompt); textareaRef.current?.focus(); }}
-                          className="rounded-full border border-line bg-surface-alt px-3 py-2 text-left text-[12px] font-medium text-ink-muted transition-colors hover:border-accent/35 hover:bg-accent-soft hover:text-accent">
-                          {suggestion.label}
-                        </button>)}
+                    <div className="mx-auto max-w-[660px] py-6 sm:py-9">
+                      <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-left">
+                        <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-accent/20 bg-accent-soft text-accent shadow-soft">
+                          <MessageSquareTextIcon className="h-6 w-6" aria-hidden="true" />
+                        </div>
+                        <div>
+                          <h3 className="text-[20px] font-semibold tracking-tight text-ink sm:text-[22px]">
+                            How can I help you today?
+                          </h3>
+                          <p className="mt-1 text-[13px] leading-relaxed text-ink-muted max-w-[500px]">
+                            Ask questions across your entire workspace, review your schedule, or stage updates to your cards, events, and notes safely.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-8">
+                        <p className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle text-center sm:text-left">
+                          Suggested workflows
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {WORKSPACE_SUGGESTIONS.map((item) => {
+                            const Icon = item.icon;
+                            return (
+                              <button
+                                key={item.title}
+                                type="button"
+                                onClick={() => {
+                                  setPrompt(item.prompt);
+                                  textareaRef.current?.focus();
+                                }}
+                                className="group flex flex-col justify-between rounded-2xl border border-line bg-surface p-3.5 text-left transition-colors duration-150 ease-out hover:border-accent/40 hover:bg-surface-alt hover:shadow-soft"
+                              >
+                                <div className="flex items-center gap-2 mb-1.5">
+                                  <span className="grid h-6 w-6 place-items-center rounded-lg bg-accent-soft text-accent">
+                                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </span>
+                                  <span className="text-[11px] font-semibold text-accent uppercase tracking-wide">
+                                    {item.category}
+                                  </span>
+                                </div>
+                                <p className="text-[13px] font-semibold text-ink group-hover:text-accent transition-colors">
+                                  {item.title}
+                                </p>
+                                <p className="mt-1 text-[12px] text-ink-muted line-clamp-2 leading-relaxed">
+                                  {item.prompt}
+                                </p>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
                   ) : phase === 'loading' ? (
-                    <div className={cn('mx-auto max-w-[640px] space-y-6', chatTurns.length > 0 && 'mt-6')}>
-                      <div className="ml-auto max-w-[85%] rounded-2xl rounded-tr-md bg-accent-soft px-4 py-3 text-[13px] leading-relaxed text-ink">
+                    <div className={cn('mx-auto max-w-[660px] space-y-6', chatTurns.length > 0 && 'mt-6')}>
+                      <div className="ml-auto max-w-[85%] rounded-2xl rounded-tr-sm border border-accent/25 bg-accent-soft/85 px-4 py-3 text-[13px] leading-relaxed text-ink shadow-soft">
                         {submittedPrompt}
                       </div>
                       <div role="status" className="flex items-start gap-3">
-                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent"><SparklesIcon className="h-4 w-4" /></span>
-                        <div className="rounded-2xl rounded-tl-md border border-line bg-surface-alt px-4 py-3">
-                          <div className="flex items-center gap-2 text-[12px] font-medium text-ink-muted"><Loader2Icon className="h-3.5 w-3.5 animate-spin text-accent" /> Thinking through your workspace…</div>
+                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-accent/20 bg-accent-soft text-accent shadow-xs">
+                          <SparklesIcon className="h-4 w-4" />
+                        </span>
+                        <div className="rounded-2xl rounded-tl-sm border border-line bg-surface p-4 shadow-soft">
+                          <div className="flex items-center gap-2.5 text-[12.5px] font-medium text-ink">
+                            <Loader2Icon className="h-4 w-4 animate-spin text-accent" />
+                            Thinking through your workspace…
+                          </div>
+                          <p className="mt-1 text-[11.5px] text-ink-muted">
+                            Reviewing calendar events, boards, and notes for relevant context.
+                          </p>
                         </div>
                       </div>
                     </div>

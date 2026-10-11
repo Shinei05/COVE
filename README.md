@@ -43,6 +43,11 @@
 - **UI & Motion:** [Lucide Icons](https://lucide.dev/), [Framer Motion](https://www.framer.com/motion/)
 - **Date Utilities:** `date-fns`
 
+### Mobile
+- **Framework:** Expo SDK 57 + React Native + TypeScript
+- **First workflow:** account access, task dashboard, and board cards
+- **Setup:** see [mobile/README.md](mobile/README.md) for phone testing and the API address
+
 ### Backend
 - **Runtime & Server:** [Node.js](https://nodejs.org/) + [Express](https://expressjs.com/)
 - **ORM:** [Prisma](https://www.prisma.io/)
@@ -101,6 +106,7 @@ For production setup, environment variables, release commands, and current featu
 ```
 Cove/
 ├── src/                    # Frontend React application
+├── mobile/                 # Expo / React Native app
 │   ├── components/         # Reusable UI components (Calendar, Kanban, Notes, etc.)
 │   ├── contexts/           # WorkspaceContext & SessionContext
 │   ├── lib/                # API client (`api.ts`) and helper utilities

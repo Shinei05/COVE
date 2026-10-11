@@ -15,6 +15,7 @@ router.use(authenticateJWT);
 function cardToFrontend(c: any) {
   return {
     id: c.id,
+    position: c.position,
     boardId: c.boardId,
     columnId: c.columnId,
     title: c.title,
@@ -92,8 +93,8 @@ const patchCardSchema = z.object({
 
 const moveCardSchema = z.object({
   columnId: z.string().min(1),
-  position: z.number(),
-});
+  position: z.number().finite(),
+}).strict();
 
 const linkEventSchema = z.object({
   calendarId: z.string().min(1).optional(),
@@ -199,6 +200,10 @@ router.patch('/:id/move', async (req: Request, res: Response, next: NextFunction
       where: { id: req.params.id, userId: req.user!.sub },
     });
     if (!existing) return next(createError('Card not found.', 404, 'NOT_FOUND'));
+
+    const board = await prisma.board.findFirst({ where: { id: existing.boardId, userId: req.user!.sub } });
+    const columns = board?.columns as unknown as { id: string }[] | undefined;
+    if (!columns?.some(column => column.id === columnId)) return next(createError('Destination column not found on this board.', 404, 'NOT_FOUND'));
 
     const updated = await prisma.kanbanCard.update({
       where: { id: req.params.id },

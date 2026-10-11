@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { MoreHorizontalIcon, type LucideIcon } from "lucide-react";
 import { cn } from "../../utils/cn";
 export interface MenuItem {
@@ -28,6 +29,7 @@ export function Menu({
   portal = false
 }: MenuProps) {
   const [open, setOpen] = useState(false);
+  const reduceMotion = useReducedMotion();
   const ref = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
@@ -61,7 +63,11 @@ export function Menu({
       if (portal) window.removeEventListener('scroll', onScroll, true);
     };
   }, [open, portal]);
-  const popup = <div ref={menuRef} role="menu"
+  const popup = <motion.div ref={menuRef} role="menu"
+    initial={reduceMotion ? false : { opacity: 0, y: -5, scale: 0.98 }}
+    animate={{ opacity: 1, y: 0, scale: 1 }}
+    exit={reduceMotion ? undefined : { opacity: 0, y: -4, scale: 0.98 }}
+    transition={{ duration: reduceMotion ? 0 : 0.14, ease: 'easeOut' }}
     className={cn('z-50 min-w-[11rem] overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-pop',
       portal ? 'fixed' : 'absolute mt-1', !portal && (align === 'right' ? 'right-0' : 'left-0'))}
     style={portal ? position ?? { visibility: 'hidden' } : undefined}>
@@ -72,11 +78,13 @@ export function Menu({
       {item.icon && <item.icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
       {item.label}
     </button>)}
-  </div>;
+  </motion.div>;
   return <div ref={ref} className={cn('relative', className)}>
       <button type="button" aria-label={label} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)} className={cn('grid h-8 w-8 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 ease-out hover:bg-sunken hover:text-ink', open && 'bg-sunken text-ink', triggerClassName)}>
         {trigger ?? <MoreHorizontalIcon className="h-4 w-4" />}
       </button>
-      {open && (portal ? createPortal(popup, document.body) : popup)}
+      {portal
+        ? createPortal(<AnimatePresence>{open && popup}</AnimatePresence>, document.body)
+        : <AnimatePresence>{open && popup}</AnimatePresence>}
     </div>;
 }

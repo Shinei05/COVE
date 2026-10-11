@@ -1,9 +1,12 @@
 import { useState } from 'react';
+import { LayoutGroup } from 'framer-motion';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeftIcon, KanbanSquareIcon, PencilIcon, PlusIcon, StarIcon, Trash2Icon } from 'lucide-react';
 import type { KanbanCard } from '../types/kanban';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { useConfirm } from '../contexts/ConfirmContext';
+import { useSession } from '../contexts/SessionContext';
+import { recordAccomplishment } from '../utils/activityTracker';
 import { PageHeader } from '../components/layout/PageHeader';
 import { BoardColumn } from '../components/kanban/BoardColumn';
 import { CardDialog } from '../components/kanban/CardDialog';
@@ -13,10 +16,29 @@ import { Menu } from '../components/ui/Menu';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PromptDialog } from '../components/ui/PromptDialog';
 
+function staysInPlace(cards: KanbanCard[], movingCard: KanbanCard, columnId: string, beforeCardId: string | null) {
+  if (movingCard.columnId !== columnId) return false;
+  if (movingCard.id === beforeCardId) return true;
+
+  const ordered = cards
+    .filter((card) => card.columnId === columnId)
+    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  const currentIndex = ordered.findIndex((card) => card.id === movingCard.id);
+  if (currentIndex < 0) return false;
+
+  const withoutMovingCard = ordered.filter((card) => card.id !== movingCard.id);
+  const beforeIndex = beforeCardId === null
+    ? -1
+    : withoutMovingCard.findIndex((card) => card.id === beforeCardId);
+  const nextIndex = beforeIndex < 0 ? withoutMovingCard.length : beforeIndex;
+  return currentIndex === nextIndex;
+}
+
 export function BoardPage() {
   const { boardId } = useParams<{boardId: string;}>();
   const navigate = useNavigate();
   const { confirm } = useConfirm();
+  const { user } = useSession();
   const {
     boards,
     cards,
@@ -36,6 +58,8 @@ export function BoardPage() {
   const [addingColumn, setAddingColumn] = useState(false);
   const [renamingColumn, setRenamingColumn] = useState<string | null>(null);
   const [renamingBoard, setRenamingBoard] = useState(false);
+  const [draggingCard, setDraggingCard] = useState<{ id: string; height: number } | null>(null);
+  const [pendingCardIds, setPendingCardIds] = useState<Set<string>>(() => new Set());
 
   if (!board) {
     return (
@@ -60,6 +84,11 @@ export function BoardPage() {
   const boardCards = cards.filter((c) => c.boardId === board.id);
   const openCard: KanbanCard | null = boardCards.find((c) => c.id === openCardId) ?? null;
   const columnBeingRenamed = board.columns.find((c) => c.id === renamingColumn);
+  const clearPendingCard = (cardId: string) => setPendingCardIds((current) => {
+    const next = new Set(current);
+    next.delete(cardId);
+    return next;
+  });
 
   return (
     <div className="mx-auto flex h-full w-full max-w-[1500px] flex-col">
@@ -109,6 +138,7 @@ export function BoardPage() {
 
       {/* Kanban scroll area — bleeds through main's padding so the scrollbar sits at the true viewport bottom */}
       <div className="-mx-4 -mb-6 flex min-h-0 flex-1 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:-mb-8 lg:px-8">
+        <LayoutGroup id={`board-${board.id}`}>
         <div className="flex items-start gap-3">
           {board.columns.map((column) =>
           <BoardColumn
@@ -116,11 +146,46 @@ export function BoardPage() {
             board={board}
             column={column}
             cards={boardCards.filter((c) => c.columnId === column.id)}
+            draggingCard={draggingCard}
+            pendingCardIds={pendingCardIds}
+            onDragCardStart={(id, height) => setDraggingCard({ id, height })}
+            onDragCardEnd={() => setDraggingCard(null)}
             onOpenCard={(card) => { setOpenCardId(card.id); setCardMode('view'); }}
             onEditCard={(card) => { setOpenCardId(card.id); setCardMode('edit'); }}
-            onToggleComplete={(card) => updateCard(card.id, { completed: !card.completed })}
+            onToggleComplete={(card) => {
+              const nextCompleted = !card.completed;
+              if (nextCompleted && user?.id) {
+                recordAccomplishment(user.id, {
+                  category: 'kanban',
+                  title: `Completed card: ${card.title}`,
+                  detail: `Board: ${board.name}`,
+                  link: `/boards/${board.id}`,
+                });
+              }
+              void updateCard(card.id, { completed: nextCompleted });
+            }}
             onAddCard={() => setCreatingColumnId(column.id)}
-            onMoveCard={(cardId, beforeCardId) => moveCard(cardId, column.id, beforeCardId)}
+            onMoveCard={(cardId, beforeCardId) => {
+              const movingCard = cards.find((c) => c.id === cardId);
+              if (!movingCard || staysInPlace(boardCards, movingCard, column.id, beforeCardId)) return;
+              const colTitle = column.title.toLowerCase();
+              if (
+                user?.id &&
+                (colTitle.includes('done') || colTitle.includes('shipped') || colTitle.includes('closed'))
+              ) {
+                recordAccomplishment(user.id, {
+                  category: 'kanban',
+                  title: `Moved to ${column.title}: ${movingCard.title}`,
+                  detail: `Board: ${board.name}`,
+                  link: `/boards/${board.id}`,
+                });
+              }
+              setPendingCardIds((current) => new Set(current).add(cardId));
+              void moveCard(cardId, column.id, beforeCardId).then(
+                () => clearPendingCard(cardId),
+                () => clearPendingCard(cardId)
+              );
+            }}
             onRename={() => setRenamingColumn(column.id)}
             onDelete={() => { void confirm({
               title: 'Delete this column?',
@@ -140,6 +205,7 @@ export function BoardPage() {
             Add another column
           </button>
         </div>
+        </LayoutGroup>
       </div>
 
       <CardViewDialog key={openCard?.id ?? 'closed'} open={Boolean(openCard && cardMode === 'view')} card={openCard}

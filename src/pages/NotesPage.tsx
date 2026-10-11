@@ -125,39 +125,47 @@ export function NotesPage() {
           onQuery={setQuery}
           onSelect={setSelectedId}
           kindFilter={kindFilter}
-          onKindFilter={(kind) => setKindFilter((current) => current === kind ? 'all' : kind)} />
-        
+          onKindFilter={(kind) => setKindFilter((current) => current === kind ? 'all' : kind)}
+          onCreateNote={() => addNote('doc')}
+          onCreateChecklist={() => addNote('checklist')}
+        />
 
-        {selected ?
-        <NoteEditor
-          key={selected.id}
-          note={selected}
-          folders={noteFolders}
-          unlocked={Boolean(unlockedNotes[selected.id])}
-          onUnlock={(passcode) => unlockNote(selected.id, passcode)}
-          onRelock={() => relockNote(selected.id)}
-          onPatch={(patch) => updateNote(selected.id, patch)}
-          onProtect={() => {
-            setPasscodeError('');
-            setProtecting(selected.id);
-          }}
-          onUnprotect={() => {
-            setPasscodeError('');
-            setUnprotecting(selected.id);
-          }}
-          onDelete={() => { void confirm({
-            title: 'Delete this note?', message: 'This cannot be undone.',
-            confirmLabel: 'Delete note',
-            onConfirm: async () => { await deleteNote(selected.id); setSelectedId(null); },
-          }); }} /> :
-
-
-        <EmptyState
-          icon={NotebookPenIcon}
-          title="Nothing selected"
-          body="Pick a note from the list, or start a new one. Paste in from anywhere — the formatting comes with it." />
-
-        }
+        {selected ? (
+          <NoteEditor
+            key={selected.id}
+            note={selected}
+            folders={noteFolders}
+            unlocked={Boolean(unlockedNotes[selected.id])}
+            onUnlock={(passcode) => unlockNote(selected.id, passcode)}
+            onRelock={() => relockNote(selected.id)}
+            onPatch={(patch) => updateNote(selected.id, patch)}
+            onProtect={() => {
+              setPasscodeError('');
+              setProtecting(selected.id);
+            }}
+            onUnprotect={() => {
+              setPasscodeError('');
+              setUnprotecting(selected.id);
+            }}
+            onDelete={() => {
+              void confirm({
+                title: 'Delete this note?',
+                message: 'This cannot be undone.',
+                confirmLabel: 'Delete note',
+                onConfirm: async () => {
+                  await deleteNote(selected.id);
+                  setSelectedId(null);
+                },
+              });
+            }}
+          />
+        ) : (
+          <EmptyState
+            icon={NotebookPenIcon}
+            title="Nothing selected"
+            body="Pick a note from the list, or start a new one. Paste in from anywhere — the formatting comes with it."
+          />
+        )}
       </div>
 
       <PromptDialog

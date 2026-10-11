@@ -25,4 +25,6 @@ export interface User {
   weekStartsOn: 0 | 1;
   /** New accounts see the guided onboarding once. */
   onboarded: boolean;
+  emailVerified: boolean;
+  emailVerifiedAt?: string | null;
 }

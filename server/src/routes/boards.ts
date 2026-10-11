@@ -197,13 +197,50 @@ router.delete('/:id/columns/:colId', async (req: Request, res: Response, next: N
 router.post('/:id/labels', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { name, color } = addLabelSchema.parse(req.body);
-    const board = await prisma.board.findFirst({ where: { id: req.params.id, userId: req.user!.sub } });
-    if (!board) return next(createError('Board not found.', 404, 'NOT_FOUND'));
-
     const newLabel: BoardLabel = { id: `lbl_${uid()}`, name, color };
-    const labels = [...(board.labels as unknown as BoardLabel[]), newLabel];
-    const updated = await prisma.board.update({ where: { id: board.id }, data: { labels: labels as unknown as object[] } });
+    const updated = await crossLinkTransaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Board" WHERE id = ${req.params.id} AND "userId" = ${req.user!.sub} FOR UPDATE`;
+      const board = await tx.board.findFirst({ where: { id: req.params.id, userId: req.user!.sub } });
+      if (!board) throw createError('Board not found.', 404, 'NOT_FOUND');
+      const labels = [...(board.labels as unknown as BoardLabel[]), newLabel];
+      return tx.board.update({ where: { id: board.id }, data: { labels: labels as unknown as object[] } });
+    });
     res.status(201).json({ board: toFrontend(updated), label: newLabel });
+  } catch (err) { next(err); }
+});
+
+// Label edits also update assigned cards under the same ownership transaction.
+router.patch('/:id/labels/:labelId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const patch = addLabelSchema.partial().strict().parse(req.body);
+    const updated = await crossLinkTransaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Board" WHERE id = ${req.params.id} AND "userId" = ${req.user!.sub} FOR UPDATE`;
+      const board = await tx.board.findFirst({ where: { id: req.params.id, userId: req.user!.sub } });
+      if (!board) throw createError('Board not found.', 404, 'NOT_FOUND');
+      const labels = board.labels as unknown as BoardLabel[];
+      if (!labels.some(label => label.id === req.params.labelId)) throw createError('Label not found.', 404, 'NOT_FOUND');
+      return tx.board.update({ where: { id: board.id }, data: { labels: labels.map(label => label.id === req.params.labelId ? { ...label, ...patch } : label) as unknown as object[] } });
+    });
+    res.json({ board: toFrontend(updated) });
+  } catch (err) { next(err); }
+});
+
+router.delete('/:id/labels/:labelId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const updated = await crossLinkTransaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Board" WHERE id = ${req.params.id} AND "userId" = ${req.user!.sub} FOR UPDATE`;
+      const board = await tx.board.findFirst({ where: { id: req.params.id, userId: req.user!.sub } });
+      if (!board) throw createError('Board not found.', 404, 'NOT_FOUND');
+      const labels = board.labels as unknown as BoardLabel[];
+      if (!labels.some(label => label.id === req.params.labelId)) throw createError('Label not found.', 404, 'NOT_FOUND');
+      const cards = await tx.kanbanCard.findMany({ where: { boardId: board.id, userId: req.user!.sub } });
+      for (const card of cards) {
+        const assigned = card.labelIds as string[];
+        if (assigned.includes(req.params.labelId)) await tx.kanbanCard.update({ where: { id: card.id }, data: { labelIds: assigned.filter(id => id !== req.params.labelId) } });
+      }
+      return tx.board.update({ where: { id: board.id }, data: { labels: labels.filter(label => label.id !== req.params.labelId) as unknown as object[] } });
+    });
+    res.json({ board: toFrontend(updated) });
   } catch (err) { next(err); }
 });
 

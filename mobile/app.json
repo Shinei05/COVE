@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "Cove",
+    "slug": "cove",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/cove-icon.png",
+    "scheme": "cove",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "icon": "./assets/images/cove-icon.png",
+      "infoPlist": {
+        "CADisableMinimumFrameDurationOnPhone": true
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#f3f5f8",
+        "foregroundImage": "./assets/images/cove-foreground.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "output": "static",
+      "favicon": "./assets/images/cove-icon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#f3f5f8",
+          "image": "./assets/images/cove-splash.png",
+          "imageWidth": 76
+        }
+      ],
+      "expo-secure-store",
+      "@react-native-community/datetimepicker",
+      "expo-sharing",
+      "expo-notifications"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}
