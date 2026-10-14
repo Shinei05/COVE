@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { prisma } from '../db';
 import { signUserToken } from '../lib/jwt';
 import { authenticateJWT } from '../middleware/auth';
+import { setAuthCookies, clearAuthCookies, CSRF_COOKIE_NAME, getCsrfCookieOptions } from '../middleware/cookies';
 import { createError } from '../middleware/errorHandler';
 import { logger } from '../logger';
 
@@ -133,6 +134,7 @@ router.post('/sign-up', async (req: Request, res: Response, next: NextFunction) 
     ]);
 
     const token = signUserToken(user);
+    setAuthCookies(res, token);
 
     res.status(201).json({ token, user: safeUser(user) });
   } catch (err) {
@@ -157,6 +159,7 @@ router.post('/sign-in', async (req: Request, res: Response, next: NextFunction) 
     }
 
     const token = signUserToken(user);
+    setAuthCookies(res, token);
 
     res.json({ token, user: safeUser(user) });
   } catch (err) {
@@ -171,6 +174,10 @@ router.get('/me', authenticateJWT, async (req: Request, res: Response, next: Nex
     const user = await prisma.user.findUnique({ where: { id: req.user!.sub } });
     if (!user) {
       return next(createError('User not found.', 404, 'NOT_FOUND'));
+    }
+    if (req.cookies?.cove_session && !req.cookies?.cove_csrf) {
+      const csrfToken = crypto.randomBytes(32).toString('hex');
+      res.cookie(CSRF_COOKIE_NAME, csrfToken, getCsrfCookieOptions());
     }
     res.json({ user: safeUser(user) });
   } catch (err) {
@@ -216,10 +223,16 @@ router.patch('/profile', authenticateJWT, async (req: Request, res: Response, ne
       data: updateData,
     });
 
+    let freshToken: string | undefined;
+    if (revokeSessions) {
+      freshToken = signUserToken(updated);
+      setAuthCookies(res, freshToken);
+    }
+
     // When sessions were revoked, hand the current device a fresh token.
     res.json({
       user: safeUser(updated),
-      ...(revokeSessions ? { token: signUserToken(updated) } : {}),
+      ...(freshToken ? { token: freshToken } : {}),
     });
   } catch (err) {
     next(err);
@@ -250,7 +263,13 @@ router.post('/send-verification', authenticateJWT, async (req: Request, res: Res
       },
     });
 
-    logger.info({ email: user.email, code: rawCode }, '[AUTH] Email verification code generated');
+    logger.info(
+      {
+        userId: user.id,
+        ...(process.env.NODE_ENV !== 'production' ? { devCode: rawCode } : {}),
+      },
+      '[AUTH] Email verification code generated'
+    );
 
     res.json({
       message: 'Verification code sent.',
@@ -303,7 +322,7 @@ router.post('/verify-email', authenticateJWT, async (req: Request, res: Response
       },
     });
 
-    logger.info({ email: updated.email }, '[AUTH] Email verified successfully');
+    logger.info({ userId: updated.id }, '[AUTH] Email verified successfully');
 
     res.json({ message: 'Email successfully verified.', user: safeUser(updated) });
   } catch (err) {
@@ -346,8 +365,21 @@ router.post('/change-password', authenticateJWT, async (req: Request, res: Respo
       data: { passwordHash, tokenVersion: { increment: 1 } },
     });
 
-    // Keep the current device signed in with a fresh token.
-    res.json({ token: signUserToken(updated) });
+    const freshToken = signUserToken(updated);
+    setAuthCookies(res, freshToken);
+    res.json({ token: freshToken });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ─── POST /auth/sign-out ─────────────────────────────────────────────────────────────
+// Clears session and CSRF cookies on the client for this device.
+
+router.post('/sign-out', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    clearAuthCookies(res);
+    res.status(204).send();
   } catch (err) {
     next(err);
   }
@@ -362,6 +394,7 @@ router.post('/sign-out-all', authenticateJWT, async (req: Request, res: Response
       where: { id: req.user!.sub },
       data: { tokenVersion: { increment: 1 } },
     });
+    clearAuthCookies(res);
     res.status(204).send();
   } catch (err) {
     next(err);

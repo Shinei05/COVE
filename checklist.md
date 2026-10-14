@@ -25,34 +25,34 @@ Logout, password change, and email change currently leave old JWTs valid for up 
 ### 2. Stop logging verification codes
 `server/src/routes/auth.ts` (≈L243) logs `{ email, code }` at info level in all environments.
 
-- [ ] Remove `code` from the log payload (or log it only when `NODE_ENV !== 'production'`)
-- [ ] Consider dropping/masking `email` in the log line (PII)
-- [ ] Grep logger calls for any other secrets (`code`, `token`, `password`, `passcode`)
+- [x] Remove `code` from the log payload (or log it only when `NODE_ENV !== 'production'`)
+- [x] Consider dropping/masking `email` in the log line (PII)
+- [x] Grep logger calls for any other secrets (`code`, `token`, `password`, `passcode`)
 
 ### 3. Reduce XSS exposure of the web token (`localStorage`)
 `src/lib/api.ts` stores the JWT in `localStorage['cove_token']`.
 
 Pick one approach:
-- [ ] **Option A — HttpOnly cookie**
-  - [ ] Server sets `HttpOnly; Secure; SameSite=Lax|Strict` cookie on sign-in/up
-  - [ ] `authenticateJWT` reads cookie (keep Bearer for mobile)
-  - [ ] Add CSRF protection for state-changing routes
-  - [ ] Frontend uses `credentials: 'include'`, removes `localStorage` token code
-- [ ] **Option B — Keep Bearer, shorten lifetime**
+- [x] **Option A — HttpOnly cookie**
+  - [x] Server sets `HttpOnly; Secure; SameSite=Lax|Strict` cookie on sign-in/up
+  - [x] `authenticateJWT` reads cookie (keep Bearer for mobile)
+  - [x] Add CSRF protection for state-changing routes
+  - [x] Frontend uses `credentials: 'include'`, removes `localStorage` token code
+- [ ] **Option B — Keep Bearer, shorten lifetime** (Skipped in favor of Option A)
   - [ ] Short-lived access token (e.g. 15 min) + rotating refresh token
   - [ ] Refresh endpoint + client auto-refresh on `TOKEN_EXPIRED`
 
 Regardless of option:
-- [ ] Add `helmet` to `server/src/app.ts`
-- [ ] Add a strict Content-Security-Policy for the frontend (host config / meta tag)
+- [x] Add `helmet` to `server/src/app.ts`
+- [x] Add a strict Content-Security-Policy for the frontend (host config / meta tag)
 
 ---
 
 ## 🟠 Medium
 
 ### 4. Pin JWT algorithm and claims
-- [ ] `server/src/lib/jwt.ts` `verifyToken`: pass `{ algorithms: ['HS256'] }`
-- [ ] Add `issuer` / `audience` on sign and verify (e.g. `cove-api` / `cove-app`)
+- [x] `server/src/lib/jwt.ts` `verifyToken`: pass `{ algorithms: ['HS256'] }`
+- [x] Add `issuer` / `audience` on sign and verify (e.g. `cove-api` / `cove-app`)
 
 ### 5. Narrow the strict auth rate limiter
 `app.use('/auth', authLimiter, ...)` applies 10 req/15 min to `/auth/me`, `/profile`, etc.

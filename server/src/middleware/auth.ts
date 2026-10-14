@@ -2,24 +2,31 @@ import { Request, Response, NextFunction } from 'express';
 import { verifyToken, JwtPayload } from '../lib/jwt';
 import { prisma } from '../db';
 import { createError } from './errorHandler';
+import { SESSION_COOKIE_NAME } from './cookies';
 
-// Extend Express Request to carry the decoded token payload
+// Extend Express Request to carry the decoded token payload and raw token
 declare global {
   namespace Express {
     interface Request {
       user?: JwtPayload;
+      token?: string;
     }
   }
 }
 
 export async function authenticateJWT(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const header = req.headers.authorization;
+  let token: string | undefined;
 
-  if (!header || !header.startsWith('Bearer ')) {
-    return next(createError('Missing or malformed Authorization header.', 401, 'UNAUTHORIZED'));
+  if (header && header.startsWith('Bearer ')) {
+    token = header.slice(7);
+  } else if (req.cookies && req.cookies[SESSION_COOKIE_NAME]) {
+    token = req.cookies[SESSION_COOKIE_NAME];
   }
 
-  const token = header.slice(7);
+  if (!token) {
+    return next(createError('Missing or malformed Authorization header or session cookie.', 401, 'UNAUTHORIZED'));
+  }
 
   let payload: JwtPayload;
   try {
@@ -43,5 +50,6 @@ export async function authenticateJWT(req: Request, _res: Response, next: NextFu
   }
 
   req.user = payload;
+  req.token = token;
   next();
 }

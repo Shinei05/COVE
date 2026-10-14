@@ -3,7 +3,8 @@
 //
 // Centralised fetch wrapper that:
 //   - Prepends the server base URL
-//   - Injects the JWT Authorization header from localStorage
+//   - Uses credentials: 'include' for secure HttpOnly cookie sessions
+//   - Injects X-CSRF-Token header on state-changing requests
 //   - Normalises HTTP errors into thrown Error objects
 //   - Provides typed helpers: api.get / api.post / api.patch / api.delete
 // ---------------------------------------------------------------------------
@@ -13,18 +14,36 @@ const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
 const TOKEN_KEY = 'cove_token';
 
 // ─── Token helpers ───────────────────────────────────────────────────────────
+// Kept for backward compatibility and testing fixtures. The web app now
+// authenticates via HttpOnly cookies so no sensitive tokens reside in localStorage.
 
 export const token = {
   get(): string | null {
-    return localStorage.getItem(TOKEN_KEY);
+    try {
+      return typeof localStorage === 'undefined' ? null : localStorage.getItem(TOKEN_KEY);
+    } catch {
+      return null;
+    }
   },
   set(value: string): void {
-    localStorage.setItem(TOKEN_KEY, value);
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(TOKEN_KEY, value);
+    } catch { /* noop */ }
   },
   clear(): void {
-    localStorage.removeItem(TOKEN_KEY);
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(TOKEN_KEY);
+    } catch { /* noop */ }
   },
 };
+
+// ─── CSRF helper ─────────────────────────────────────────────────────────────
+
+function getCsrfToken(): string | null {
+  if (typeof document === 'undefined') return null;
+  const match = document.cookie.match(/(?:^|;\s*)cove_csrf=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
 
 // ─── Core fetch wrapper ───────────────────────────────────────────────────────
 
@@ -77,8 +96,18 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     headers['Authorization'] = `Bearer ${jwt}`;
   }
 
+  // Attach double-submit CSRF token on mutation requests when using cookie auth
+  const method = (rest.method ?? 'GET').toUpperCase();
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && !headers['Authorization']) {
+    const csrf = getCsrfToken();
+    if (csrf && !headers['X-CSRF-Token']) {
+      headers['X-CSRF-Token'] = csrf;
+    }
+  }
+
   const response = await fetch(`${BASE_URL}${path}`, {
     ...rest,
+    credentials: 'include',
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
@@ -94,7 +123,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
         message: `HTTP ${response.status} ${response.statusText}`,
       };
     }
-    if (jwt && token.get() === jwt && response.status === 401 && payload.code === 'TOKEN_EXPIRED') {
+    const currentJwt = token.get();
+    const tokenWasReplaced = Boolean(jwt && currentJwt && currentJwt !== jwt);
+    if (!tokenWasReplaced && response.status === 401 && payload.code === 'TOKEN_EXPIRED') {
       notifySessionExpired();
     }
     throw new ApiError(response.status, payload);

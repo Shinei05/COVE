@@ -72,7 +72,7 @@ const passcodeLimiter = rateLimit({
 
 function authorized(req: Request, note: { id: string; locked: boolean; passcodeHash: string | null }) {
   return !note.locked || hasNoteAccess(req.header('X-Note-Unlock'), req.user!.sub, note.id,
-    note.passcodeHash, req.headers.authorization!.slice(7));
+    note.passcodeHash, req.token!);
 }
 
 // ─── GET /notes?folderId= ─────────────────────────────────────────────────────
@@ -196,7 +196,7 @@ router.post('/:id/access', passcodeLimiter, async (req: Request, res: Response, 
     if (!match) return next(createError('Incorrect passcode.', 401, 'UNAUTHORIZED'));
 
     res.json({ note: toFrontend(existing, true), ...issueNoteAccess(req.user!.sub, existing.id,
-      existing.passcodeHash, req.headers.authorization!.slice(7)) });
+      existing.passcodeHash, req.token!) });
   } catch (err) { next(err); }
 });
 
