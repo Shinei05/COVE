@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import { apiRequest, ApiError, type CoveUser } from '@/lib/api';
+import { revokeRemoteNotifications } from '@/lib/push-device';
+import { clearPhoneNotifications } from '@/lib/reminders';
 
 const TOKEN_KEY = 'cove_mobile_token';
 type Session = {
@@ -81,6 +83,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [token]);
 
   const signOut = useCallback(async () => {
+    await revokeRemoteNotifications();
+    await clearPhoneNotifications();
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     setToken(null);
     setUser(null);

@@ -25,6 +25,8 @@ const envSchema = z.object({
 
   // CORS — comma-separated list e.g. "http://localhost:5173,https://cove.app"
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
+  PUSH_REMINDERS_ENABLED: z.enum(['true', 'false']).default('false').transform(value => value === 'true'),
+  EXPO_ACCESS_TOKEN: z.string().min(1).optional(),
 });
 
 function loadEnv() {

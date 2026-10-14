@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { ChevronLeft, ChevronRight, Pencil, Plus, SlidersHorizontal, Trash2 } from 'lucide-react-native';
 import { CoveButton, CoveField, CoveText, Notice } from '@/components/cove-ui';
 import { Choices, MultiChoices, WorkspacePage } from '@/components/page-ui';
@@ -12,8 +12,8 @@ import { useSession } from '@/contexts/session';
 import { colors } from '@/design/tokens';
 import { addDays, calendarDays, expandOccurrences } from '@/lib/calendar';
 import { confirmDelete } from '@/lib/confirm';
-import { enableReminders } from '@/lib/reminders';
 import { useAction } from '@/lib/use-action';
+import { eventSchedule } from '@/lib/event-details';
 
 const calendarColors = [
   { id: colors.accent, name: 'Harbor blue', color: colors.accent },
@@ -25,8 +25,10 @@ const calendarColors = [
 ];
 
 export default function CalendarScreen() {
-  const { events, calendars, mutate, refresh, reminderError } = useWorkspace();
+  const { events, calendars, mutate, reminderError, notificationSettings, configureNotifications } = useWorkspace();
   const { user } = useSession();
+  const { fontScale } = useWindowDimensions();
+  const dateSize = Math.max(36, Math.ceil(24 * fontScale + 12));
   const [view, setView] = useState('month');
   const [anchor, setAnchor] = useState(new Date());
   const [selected, setSelected] = useState(localDay());
@@ -104,7 +106,7 @@ export default function CalendarScreen() {
         const entries = entriesByDay.get(key) ?? [];
         const active = selected === key;
         return <Pressable key={key} accessibilityRole="button" accessibilityLabel={`${day.toDateString()}, ${entries.length} events${key === today ? ', today' : ''}`} accessibilityState={{ selected: active }} onPress={() => setSelected(key)} style={s.date}>
-          <View style={[s.dateNumber, active && { backgroundColor: colors.accent }, key === today && !active && { borderWidth: 1, borderColor: colors.accent }]}>
+          <View style={[s.dateNumber, { width: dateSize, height: dateSize, borderRadius: dateSize / 2, backgroundColor: active ? colors.accent : 'transparent', borderColor: key === today && !active ? colors.accent : 'transparent' }]}>
             <CoveText kind="label" color={active ? colors.surface : day.getMonth() === anchor.getMonth() ? colors.ink : colors.subtle}>{day.getDate()}</CoveText>
           </View>
           <View style={s.dots}>{entries.slice(0, 3).map(item => <View key={item.key} style={[s.dot, { backgroundColor: item.event.color ?? calendars.find(calendar => calendar.id === item.event.calendarId)?.color ?? colors.accent }]} />)}{entries.length > 3 && <CoveText kind="small" style={{ fontSize: 10, lineHeight: 12 }}>+</CoveText>}</View>
@@ -115,13 +117,14 @@ export default function CalendarScreen() {
     <View style={s.agenda}>
       <View style={{ gap: 3 }}>
         <CoveText kind="heading">{view === 'month' ? new Date(`${selected}T12:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }) : 'Events'}</CoveText>
-        <CoveText kind="small" color={colors.muted}>{shown.length} {shown.length === 1 ? 'event' : 'events'} · {user?.timeZone ?? 'UTC'}</CoveText>
+        <CoveText kind="small" color={colors.muted}>{shown.length} {shown.length === 1 ? 'event' : 'events'}</CoveText>
       </View>
-      {shown.map(item => <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={`View ${item.event.title}`} onPress={() => router.push({ pathname: '/(app)/event/[id]', params: { id: item.event.id, occurrenceStart: item.start.toISOString(), baseStart: item.event.start, displayZone: user?.timeZone ?? 'UTC' } })} style={s.event}>
+      {shown.map(item => <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={`View ${item.event.title}`} onPress={() => router.push({ pathname: '/(app)/event/[id]', params: { id: item.event.id, occurrenceStart: item.eventStart, baseStart: item.event.start } })} style={s.event}>
         <View style={[s.eventBar, { backgroundColor: item.event.color ?? calendars.find(calendar => calendar.id === item.event.calendarId)?.color ?? colors.accent }]} />
         <View style={{ flex: 1, gap: 3 }}>
           <CoveText kind="label">{item.event.title}</CoveText>
-          <CoveText kind="small" color={colors.muted}>{item.event.allDay ? 'All day' : `${item.start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – ${item.end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`} · {calendars.find(calendar => calendar.id === item.event.calendarId)?.name}</CoveText>
+          <CoveText kind="small" color={colors.muted}>{eventSchedule(item.event, item.eventStart).time} · {calendars.find(calendar => calendar.id === item.event.calendarId)?.name}</CoveText>
+          {!item.event.allDay && <CoveText kind="small" color={colors.muted}>{item.event.timeZone.replace(/_/g, ' ')}</CoveText>}
           {view !== 'month' && <CoveText kind="small" color={colors.muted}>{item.start.toLocaleDateString()}</CoveText>}
         </View>
         <ChevronRight size={18} color={colors.subtle} />
@@ -150,7 +153,7 @@ export default function CalendarScreen() {
           <Pressable disabled={task.busy} accessibilityRole="button" accessibilityLabel={`Delete ${calendar.name}`} onPress={() => confirmDelete('Delete calendar?', 'All its events will be removed. Linked cards will be kept.', () => { void task.run(async () => { await mutate(`/calendars/${encodeURIComponent(calendar.id)}`, 'DELETE'); }); })} style={s.iconButton}><Trash2 size={18} color={colors.danger} /></Pressable>
         </View>)}
         <CoveButton secondary title="Add calendar" disabled={task.busy} onPress={() => { setEditing('new'); setName(''); setColor(colors.accent); task.setError(''); }} />
-        <View style={s.reminders}><CoveText kind="heading">Phone reminders</CoveText><CoveText kind="small" color={colors.muted}>Get event alerts on this phone. Open Cove to keep them up to date.</CoveText><CoveButton secondary title="Enable reminders" loading={task.busy} onPress={() => { void task.run(async () => { await enableReminders(); await refresh(); setReminderMessage('Reminders enabled on this phone.'); }); }} /></View>
+        <View style={s.reminders}><CoveText kind="heading">Phone reminders</CoveText><CoveText kind="small" color={colors.muted}>Alerts appear even when Cove is closed. Customize start and end alerts in Settings → Notifications.</CoveText><CoveButton secondary title="Enable reminders" loading={task.busy} onPress={() => { void task.run(async () => { await configureNotifications({ ...notificationSettings, enabled: true }); setReminderMessage('Reminders enabled on this phone.'); }); }} /></View>
         {reminderMessage ? <Notice message={reminderMessage} /> : null}
         {reminderError ? <Notice danger message={reminderError} /> : null}
       </>}
@@ -173,7 +176,7 @@ const s = StyleSheet.create({
   weekday: { width: '14.2857%', alignItems: 'center', paddingVertical: 5 },
   dates: { flexDirection: 'row', flexWrap: 'wrap' },
   date: { width: '14.2857%', minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  dateNumber: { minWidth: 32, minHeight: 32, paddingHorizontal: 5, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  dateNumber: { borderWidth: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   dots: { height: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 },
   dot: { width: 5, height: 5, borderRadius: 3 },
   agenda: { paddingHorizontal: 4, gap: 10 },

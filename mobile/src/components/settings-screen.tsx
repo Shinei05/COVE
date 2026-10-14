@@ -1,10 +1,10 @@
 import { useAction } from '@/lib/use-action';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { CalendarDays, CheckCircle2, ChevronRight, Eye, EyeOff, LockKeyhole, Palette, ShieldAlert, UserRound } from 'lucide-react-native';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Bell, CalendarDays, CheckCircle2, ChevronRight, Eye, EyeOff, LockKeyhole, Palette, ShieldAlert, UserRound } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { CoveButton, CoveField, CoveText, Notice, Screen, Section } from './cove-ui';
-import { Choices } from './page-ui';
+import { Choices, Toggle } from './page-ui';
 import { PageTop } from './task-ui';
 import { MobileSheet } from './mobile-sheet';
 import { ActivityCalendar } from './activity-calendar';
@@ -13,11 +13,13 @@ import { useWorkspace } from '@/contexts/workspace';
 import { useWorkspaceFocus } from '@/lib/use-workspace-focus';
 import { colors } from '@/design/tokens';
 import { timeZones } from '@/lib/calendar';
+import { remotePushAvailable } from '@/lib/push-device';
+import { testReminder } from '@/lib/reminders';
 
-type Panel = 'profile' | 'calendar' | 'password' | 'verify';
+type Panel = 'profile' | 'calendar' | 'password' | 'verify' | 'notifications';
 export function SettingsScreen() {
   const { user, updateProfile, reloadUser } = useSession();
-  const { request, refresh, loading } = useWorkspace();
+  const { request, refresh, loading, notificationSettings, configureNotifications, reminderError } = useWorkspace();
   useWorkspaceFocus();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [name, setName] = useState('');
@@ -46,7 +48,7 @@ export function SettingsScreen() {
   }
   function close() { if (!task.busy) { clearSensitive(); setPanel(null); task.setError(''); } }
   const eye = { label: visible ? 'Hide passwords' : 'Show passwords', icon: visible ? <EyeOff size={19} color={colors.muted} /> : <Eye size={19} color={colors.muted} />, onPress: () => setVisible(!visible) };
-  const titles = { profile: 'Edit profile', calendar: 'Calendar preferences', password: 'Change password', verify: 'Verify your email' };
+  const titles = { profile: 'Edit profile', calendar: 'Calendar preferences', password: 'Change password', verify: 'Verify your email', notifications: 'Notifications' };
   return <Screen safeTop={false} safeBottom={false} refreshing={loading} onRefresh={() => { void refresh(); }}>
     <PageTop showBrand={false} title="Settings" subtitle="Your account and workspace preferences." />
     {message && <Notice message={message} />}
@@ -57,11 +59,26 @@ export function SettingsScreen() {
     <Section style={{ gap: 0, paddingVertical: 0 }}>
       <SettingRow icon={UserRound} title="Profile" detail="Name and email address" onPress={() => open('profile')} />
       <SettingRow icon={LockKeyhole} title="Password" detail="Update your account password" onPress={() => open('password')} divider />
-      <SettingRow icon={CalendarDays} title="Calendar preferences" detail={`${(user?.timeZone ?? 'UTC').replace(/_/g, ' ')} · Week starts ${user?.weekStartsOn === 0 ? 'Sunday' : 'Monday'}`} onPress={() => open('calendar')} divider />
-      <View style={[s.row, s.divider]}><Palette size={21} color={colors.muted} /><View style={{ flex: 1 }}><CoveText kind="label">Appearance</CoveText><CoveText kind="small" color={colors.muted}>Harbor · Light</CoveText></View></View>
+      <SettingRow icon={Bell} title="Notifications" detail={notificationSettings.enabled ? 'Event reminders are enabled' : 'Enable event reminders on this phone'} onPress={() => open('notifications')} divider />
+      <SettingRow icon={CalendarDays} title="Calendar preferences" detail={`${(user?.timeZone ?? 'UTC').replace(/_/g, ' ')} Â· Week starts ${user?.weekStartsOn === 0 ? 'Sunday' : 'Monday'}`} onPress={() => open('calendar')} divider />
+      <View style={[s.row, s.divider]}><Palette size={21} color={colors.muted} /><View style={{ flex: 1 }}><CoveText kind="label">Appearance</CoveText><CoveText kind="small" color={colors.muted}>Harbor Â· Light</CoveText></View></View>
     </Section>
     <ActivityCalendar />
     <MobileSheet visible={panel !== null} title={panel ? titles[panel] : ''} onClose={close}>
+      {panel === 'notifications' && <>
+        {message && <Notice message={message} />}
+        <CoveText color={colors.muted}>Get reminders while Cove is closed. Choose the advance reminder in each event.</CoveText>
+        <View pointerEvents={task.busy ? 'none' : 'auto'} style={{ opacity: task.busy ? 0.6 : 1 }}>
+          <Toggle label="Event notifications" value={notificationSettings.enabled} onChange={enabled => { void task.run(async () => { await configureNotifications({ ...notificationSettings, enabled }); }); }} />
+          <Toggle label="Notify when an event starts" value={notificationSettings.starts} onChange={starts => { void task.run(async () => { await configureNotifications({ ...notificationSettings, starts }); }); }} />
+          <Toggle label="Notify when an event ends" value={notificationSettings.ends} onChange={ends => { void task.run(async () => { await configureNotifications({ ...notificationSettings, ends }); }); }} />
+        </View>
+        {remotePushAvailable && <Choices label="Delivery" value={notificationSettings.mode} disabled={task.busy} options={[{ id: 'local', name: 'Scheduled on this phone' }, { id: 'remote', name: 'Push notifications' }]} onChange={mode => { void task.run(async () => { await configureNotifications({ ...notificationSettings, mode: mode as 'local' | 'remote' }); }); }} />}
+        <CoveText kind="small" color={colors.muted}>{notificationSettings.mode === 'remote' ? 'Push reminders stay updated when events change on the web. An internet connection is required.' : 'Phone reminders work offline after scheduling. Open Cove after changing events on the web to update them.'}</CoveText>
+        {reminderError && <Notice danger message={reminderError} />}
+        <CoveButton title="Send test notification" loading={task.busy} onPress={() => { void task.run(async () => { await testReminder(); setMessage('A test notification will arrive in about five seconds.'); }); }} />
+        <CoveButton secondary title="Open phone notification settings" disabled={task.busy} onPress={() => { void Linking.openSettings(); }} />
+      </>}
       {panel === 'profile' && <>
         <CoveField label="Name" value={name} onChangeText={setName} maxLength={80} editable={!task.busy} />
         <CoveField label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} maxLength={254} editable={!task.busy} />

@@ -16,6 +16,7 @@ import { bookmarksRouter } from './routes/bookmarks';
 import { shelvesRouter } from './routes/shelves';
 import { documentsRouter } from './routes/documents';
 import { aiConfigRouter } from './routes/aiConfig';
+import { notificationsRouter } from './routes/notifications';
 
 export const app = express();
 
@@ -71,6 +72,7 @@ app.use('/bookmarks',       bookmarksRouter);
 app.use('/shelves',         shelvesRouter);
 app.use('/documents',       documentsRouter);
 app.use('/ai-config',       aiConfigRouter);
+app.use('/notifications', notificationsRouter);
 
 // ─── 404 ─────────────────────────────────────────────────────────────────────
 

@@ -3,7 +3,6 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import { CoveText } from './cove-ui';
 import { localDay } from './task-ui';
-import { useSession } from '@/contexts/session';
 import { colors } from '@/design/tokens';
 import type { Occurrence } from '@/lib/calendar';
 
@@ -29,11 +28,10 @@ function placeEvents(items: Occurrence[]) {
 }
 
 export function CalendarTimeGrid({ days, occurrences }: { days: Date[]; occurrences: Occurrence[] }) {
-  const { user } = useSession();
   const scroller = useRef<ScrollView>(null);
   useEffect(() => { scroller.current?.scrollTo({ y: 7 * hourHeight - 12, animated: false }); }, []);
   const width = days.length === 1 ? 240 : 110;
-  const open = (item: Occurrence) => router.push({ pathname: '/(app)/event/[id]', params: { id: item.event.id, occurrenceStart: item.start.toISOString(), baseStart: item.event.start, displayZone: user?.timeZone ?? 'UTC' } });
+  const open = (item: Occurrence) => router.push({ pathname: '/(app)/event/[id]', params: { id: item.event.id, occurrenceStart: item.eventStart, baseStart: item.event.start } });
   return <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.surface }}><ScrollView horizontal showsHorizontalScrollIndicator={days.length > 1}>
     <View style={{ width: 54 + days.length * width }}>
       <View style={{ flexDirection: 'row', paddingLeft: 54, backgroundColor: colors.surfaceAlt }}>{days.map(day => <View key={localDay(day)} style={{ width, minHeight: 64, borderLeftWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }}><CoveText kind="small" color={colors.muted}>{day.toLocaleDateString('en-GB', { weekday: 'short' })}</CoveText><CoveText kind="heading" color={localDay(day) === localDay() ? colors.accent : colors.ink}>{day.getDate()}</CoveText></View>)}</View>

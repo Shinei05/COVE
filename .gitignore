@@ -35,3 +35,8 @@ server/dist
 
 # Prisma generated client
 server/node_modules
+
+# Firebase notification credentials and local Android client configuration
+**/google-services.json
+**/*firebase-adminsdk*.json
+**/*service-account*.json
