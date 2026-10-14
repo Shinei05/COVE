@@ -16,7 +16,7 @@ import { timeZones } from '@/lib/calendar';
 
 type Panel = 'profile' | 'calendar' | 'password' | 'verify';
 export function SettingsScreen() {
-  const { user, updateProfile, reloadUser } = useSession();
+  const { user, updateProfile, changePassword, reloadUser } = useSession();
   const { request, refresh, loading } = useWorkspace();
   useWorkspaceFocus();
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -79,7 +79,7 @@ export function SettingsScreen() {
         <CoveField label="Current password" value={current} onChangeText={setCurrent} secureTextEntry={!visible} rightAction={eye} autoCapitalize="none" autoCorrect={false} maxLength={128} editable={!task.busy} />
         <CoveField label="New password" value={next} onChangeText={setNext} secureTextEntry={!visible} rightAction={eye} autoCapitalize="none" autoCorrect={false} maxLength={128} editable={!task.busy} />
         <CoveField label="Confirm new password" value={confirm} onChangeText={setConfirm} secureTextEntry={!visible} rightAction={eye} autoCapitalize="none" autoCorrect={false} maxLength={128} editable={!task.busy} />
-        <CoveButton title="Change password" loading={task.busy} onPress={() => { void task.run(async () => { if (!current) throw new Error('Enter your current password.'); if (next.length < 8) throw new Error('Use at least 8 characters.'); if (!/[a-z]/.test(next) || !/[A-Z]/.test(next) || !/[0-9]/.test(next)) throw new Error('Include uppercase and lowercase letters and a number.'); if (next !== confirm) throw new Error('The new passwords do not match.'); await request('/auth/change-password', 'POST', { currentPassword: current, newPassword: next }); clearSensitive(); setPanel(null); setMessage('Password changed.'); }); }} />
+        <CoveButton title="Change password" loading={task.busy} onPress={() => { void task.run(async () => { if (!current) throw new Error('Enter your current password.'); if (next.length < 8) throw new Error('Use at least 8 characters.'); if (!/[a-z]/.test(next) || !/[A-Z]/.test(next) || !/[0-9]/.test(next)) throw new Error('Include uppercase and lowercase letters and a number.'); if (next !== confirm) throw new Error('The new passwords do not match.'); await changePassword(current, next); clearSensitive(); setPanel(null); setMessage('Password changed. Other devices were signed out.'); }); }} />
       </>}
       {panel === 'verify' && <>
         <CoveText color={colors.muted}>{sent ? `Enter the six-digit code sent to ${user?.email}.` : `Send a verification code to ${user?.email}.`}</CoveText>

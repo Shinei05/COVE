@@ -67,6 +67,8 @@ interface SessionValue {
   signIn: (email: string, password: string) => Promise<AuthResult>;
   signUp: (name: string, email: string, password: string) => Promise<AuthResult>;
   signOut: () => Promise<void>;
+  /** Revoke every session for this account (all devices), then sign out here. */
+  signOutAll: () => Promise<AuthResult>;
   expireSession: (expectedToken?: string | null) => void;
   registerBeforeSignOut: (handler: () => Promise<void>) => () => void;
   completeOnboarding: () => Promise<void>;
@@ -173,6 +175,26 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   }, []);
 
+  // ── sign-out everywhere ─────────────────────────────────────────────────────────────
+
+  const signOutAll = useCallback(async (): Promise<AuthResult> => {
+    // Flush pending workspace writes while the token is still valid.
+    await beforeSignOut.current?.();
+    try {
+      await api.post('/auth/sign-out-all');
+    } catch (err) {
+      if (!(err instanceof ApiError && err.code === 'TOKEN_EXPIRED')) {
+        const msg = err instanceof ApiError ? err.message : 'Could not sign out of all devices.';
+        toastError('Could not sign out everywhere', msg);
+        return { ok: false, message: msg };
+      }
+    }
+    clearAiChat();
+    tokenStore.clear();
+    setUser(null);
+    return { ok: true };
+  }, [toastError]);
+
   // ── complete onboarding ───────────────────────────────────────────────────
 
   const completeOnboarding = useCallback(async () => {
@@ -192,7 +214,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       patch: Partial<Pick<User, 'name' | 'email' | 'timeZone' | 'weekStartsOn'>>
     ): Promise<AuthResult> => {
       try {
-        const { user: u } = await api.patch<{ user: ServerUser }>('/auth/profile', patch);
+        const { user: u, token: fresh } = await api.patch<{ user: ServerUser; token?: string }>('/auth/profile', patch);
+        // Email changes revoke all sessions server-side and return a new token.
+        if (fresh) tokenStore.set(fresh);
         setUser(toUser(u));
         success('Profile saved');
         return { ok: true };
@@ -211,10 +235,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const changePassword = useCallback(
     async (current: string, next: string): Promise<AuthResult> => {
       try {
-        await api.post('/auth/change-password', {
+        const { token: fresh } = await api.post<{ token: string }>('/auth/change-password', {
           currentPassword: current,
           newPassword: next,
         });
+        // Other sessions are now revoked; keep this one alive with the new token.
+        tokenStore.set(fresh);
         success('Password updated');
         return { ok: true };
       } catch (err) {
@@ -269,6 +295,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       signIn,
       signUp,
       signOut,
+      signOutAll,
       expireSession,
       registerBeforeSignOut,
       completeOnboarding,
@@ -283,6 +310,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       signIn,
       signUp,
       signOut,
+      signOutAll,
       expireSession,
       registerBeforeSignOut,
       completeOnboarding,

@@ -20,7 +20,7 @@ import { EmailVerificationModal } from '../components/auth/EmailVerificationModa
 import { ActivityCalendar } from '../components/settings/ActivityCalendar';
 
 export function SettingsPage() {
-  const { user, updateProfile, changePassword } = useSession();
+  const { user, updateProfile, changePassword, signOutAll } = useSession();
   const { theme, setTheme } = useTheme();
 
   const [name, setName] = useState(user?.name ?? '');
@@ -29,6 +29,7 @@ export function SettingsPage() {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [passwordMessage, setPasswordMessage] = useState<{ok: boolean;text: string;} | null>(null);
+  const [signingOutAll, setSigningOutAll] = useState(false);
 
   // ── AI settings state ─────────────────────────────────────────────────────
   const { config: aiConfig, saveConfig: saveAiConfig } = useAi();
@@ -103,6 +104,13 @@ export function SettingsPage() {
     } else {
       setPasswordMessage({ ok: false, text: result.message });
     }
+  };
+
+  const handleSignOutAll = async () => {
+    if (!window.confirm('Sign out of Cove on every device, including this one?')) return;
+    setSigningOutAll(true);
+    const result = await signOutAll();
+    if (!result.ok) setSigningOutAll(false);
   };
 
   const groups: {mode: 'light' | 'dark';label: string;}[] = [
@@ -237,6 +245,25 @@ export function SettingsPage() {
               }
             </div>
           </form>
+        </Panel>
+
+        <Panel>
+          <h2 className="text-[14px] font-semibold text-ink">Sessions</h2>
+          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+            Lost a device or signed in somewhere public? Sign out everywhere at once.
+            Changing your password or email does this automatically for your other devices.
+          </p>
+          <div className="mt-4 flex items-center gap-3">
+            <Button
+              id="settings-sign-out-all"
+              variant="secondary"
+              size="sm"
+              disabled={signingOutAll}
+              onClick={handleSignOutAll}>
+              {signingOutAll && <Loader2Icon className="h-3.5 w-3.5 animate-spin" />}
+              Sign out of all devices
+            </Button>
+          </div>
         </Panel>
 
         <Panel>

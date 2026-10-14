@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import { apiRequest, ApiError, type CoveUser } from '@/lib/api';
 
@@ -13,8 +13,12 @@ type Session = {
   signUp: (name: string, email: string, password: string) => Promise<void>;
   completeOnboarding: () => Promise<void>;
   signOut: () => Promise<void>;
-  expire: () => Promise<void>;
+  /** Revoke every session for this account on all devices, then sign out here. */
+  signOutAll: () => Promise<void>;
+  /** Clear the session after a 401. Pass the token that failed so stale requests can't sign out a newer session. */
+  expire: (failedToken?: string | null) => Promise<void>;
   updateProfile: (patch: Partial<Pick<CoveUser, 'name' | 'email' | 'timeZone' | 'weekStartsOn'>>) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   reloadUser: () => Promise<void>;
 };
 
@@ -22,7 +26,9 @@ const SessionContext = createContext<Session | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<CoveUser | null>(null);
-  const [token, setToken] = useState<string | null>(null);
+  const [token, setTokenState] = useState<string | null>(null);
+  const tokenRef = useRef<string | null>(null);
+  const setToken = useCallback((value: string | null) => { tokenRef.current = value; setTokenState(value); }, []);
   const [loading, setLoading] = useState(true);
   const [restoreError, setRestoreError] = useState<string | null>(null);
 
@@ -46,7 +52,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setToken]);
 
   useEffect(() => { void retryRestore(); }, [retryRestore]);
 
@@ -55,7 +61,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setToken(result.token);
     setUser(result.user);
     setRestoreError(null);
-  }, []);
+  }, [setToken]);
 
   const signIn = useCallback(async (email: string, password: string) => {
     await acceptAuth(await apiRequest('/auth/sign-in', 'POST', { email: email.trim(), password }));
@@ -78,22 +84,53 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       throw error;
     }
-  }, [token]);
+  }, [token, setToken]);
 
   const signOut = useCallback(async () => {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     setToken(null);
     setUser(null);
     setRestoreError(null);
-  }, []);
+  }, [setToken]);
+
+  const expire = useCallback(async (failedToken?: string | null) => {
+    // A request made with an already-rotated token must not end the new session.
+    if (failedToken !== undefined && failedToken !== tokenRef.current) return;
+    await signOut();
+  }, [signOut]);
+
+  const signOutAll = useCallback(async () => {
+    try { await apiRequest('/auth/sign-out-all', 'POST', {}, token); }
+    catch (reason) { if (!(reason instanceof ApiError && reason.code === 'TOKEN_EXPIRED')) throw reason; }
+    await signOut();
+  }, [token, signOut]);
+
+  /** Store a fresh token issued after the server revoked other sessions. */
+  const rotateToken = useCallback(async (fresh: string) => {
+    await SecureStore.setItemAsync(TOKEN_KEY, fresh);
+    setToken(fresh);
+  }, [setToken]);
 
   const updateProfile = useCallback(async (patch: Partial<Pick<CoveUser, 'name' | 'email' | 'timeZone' | 'weekStartsOn'>>) => {
-    try { const result = await apiRequest<{ user: CoveUser }>('/auth/profile', 'PATCH', patch, token); setUser(result.user); }
-    catch (reason) { if (reason instanceof ApiError && reason.code === 'TOKEN_EXPIRED') await signOut(); throw reason; }
-  }, [token, signOut]);
+    const sent = token;
+    try {
+      const result = await apiRequest<{ user: CoveUser; token?: string }>('/auth/profile', 'PATCH', patch, sent);
+      if (result.token) await rotateToken(result.token);
+      setUser(result.user);
+    }
+    catch (reason) { if (reason instanceof ApiError && reason.code === 'TOKEN_EXPIRED') await expire(sent); throw reason; }
+  }, [token, rotateToken, expire]);
+  const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
+    const sent = token;
+    try {
+      const result = await apiRequest<{ token: string }>('/auth/change-password', 'POST', { currentPassword, newPassword }, sent);
+      await rotateToken(result.token);
+    }
+    catch (reason) { if (reason instanceof ApiError && reason.code === 'TOKEN_EXPIRED') await expire(sent); throw reason; }
+  }, [token, rotateToken, expire]);
   const reloadUser = useCallback(async () => { const result = await apiRequest<{ user: CoveUser }>('/auth/me', 'GET', undefined, token); setUser(result.user); }, [token]);
   return (
-    <SessionContext.Provider value={{ user, token, loading, restoreError, retryRestore, signIn, signUp, completeOnboarding, signOut, expire: signOut, updateProfile, reloadUser }}>
+    <SessionContext.Provider value={{ user, token, loading, restoreError, retryRestore, signIn, signUp, completeOnboarding, signOut, signOutAll, expire, updateProfile, changePassword, reloadUser }}>
       {children}
     </SessionContext.Provider>
   );

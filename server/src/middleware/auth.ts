@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyToken, JwtPayload } from '../lib/jwt';
+import { prisma } from '../db';
 import { createError } from './errorHandler';
 
 // Extend Express Request to carry the decoded token payload
@@ -11,7 +12,7 @@ declare global {
   }
 }
 
-export function authenticateJWT(req: Request, _res: Response, next: NextFunction): void {
+export async function authenticateJWT(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const header = req.headers.authorization;
 
   if (!header || !header.startsWith('Bearer ')) {
@@ -20,10 +21,27 @@ export function authenticateJWT(req: Request, _res: Response, next: NextFunction
 
   const token = header.slice(7);
 
+  let payload: JwtPayload;
   try {
-    req.user = verifyToken(token);
-    next();
+    payload = verifyToken(token);
   } catch {
-    next(createError('Token is invalid or has expired.', 401, 'TOKEN_EXPIRED'));
+    return next(createError('Token is invalid or has expired.', 401, 'TOKEN_EXPIRED'));
   }
+
+  try {
+    // Server-side revocation: the token's version must match the user's current
+    // tokenVersion. Tokens issued before versioning (no `ver`) are rejected.
+    const user = await prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { tokenVersion: true },
+    });
+    if (!user || typeof payload.ver !== 'number' || payload.ver !== user.tokenVersion) {
+      return next(createError('Token is invalid or has expired.', 401, 'TOKEN_EXPIRED'));
+    }
+  } catch (err) {
+    return next(err);
+  }
+
+  req.user = payload;
+  next();
 }

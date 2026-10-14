@@ -3,7 +3,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { prisma } from '../db';
-import { signToken } from '../lib/jwt';
+import { signUserToken } from '../lib/jwt';
 import { authenticateJWT } from '../middleware/auth';
 import { createError } from '../middleware/errorHandler';
 import { logger } from '../logger';
@@ -132,7 +132,7 @@ router.post('/sign-up', async (req: Request, res: Response, next: NextFunction) 
       }),
     ]);
 
-    const token = signToken({ sub: user.id, email: user.email });
+    const token = signUserToken(user);
 
     res.status(201).json({ token, user: safeUser(user) });
   } catch (err) {
@@ -156,7 +156,7 @@ router.post('/sign-in', async (req: Request, res: Response, next: NextFunction) 
       return next(createError('Invalid credentials', 401, 'INVALID_CREDENTIALS'));
     }
 
-    const token = signToken({ sub: user.id, email: user.email });
+    const token = signUserToken(user);
 
     res.json({ token, user: safeUser(user) });
   } catch (err) {
@@ -185,6 +185,7 @@ router.patch('/profile', authenticateJWT, async (req: Request, res: Response, ne
     const patch = updateProfileSchema.parse(req.body);
 
     const updateData: Record<string, unknown> = { ...patch };
+    let revokeSessions = false;
 
     // If email is changing, check it isn't already taken and reset verification status
     if (patch.email) {
@@ -202,6 +203,11 @@ router.patch('/profile', authenticateJWT, async (req: Request, res: Response, ne
         updateData.emailVerifiedAt = null;
         updateData.verificationToken = null;
         updateData.verificationTokenExpires = null;
+        // Email is an identity change: revoke every existing session.
+        updateData.tokenVersion = { increment: 1 };
+        revokeSessions = true;
+      } else {
+        delete updateData.email;
       }
     }
 
@@ -210,7 +216,11 @@ router.patch('/profile', authenticateJWT, async (req: Request, res: Response, ne
       data: updateData,
     });
 
-    res.json({ user: safeUser(updated) });
+    // When sessions were revoked, hand the current device a fresh token.
+    res.json({
+      user: safeUser(updated),
+      ...(revokeSessions ? { token: signUserToken(updated) } : {}),
+    });
   } catch (err) {
     next(err);
   }
@@ -330,8 +340,28 @@ router.post('/change-password', authenticateJWT, async (req: Request, res: Respo
     }
 
     const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
-    await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+    // Bump tokenVersion so every other device/session is signed out.
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash, tokenVersion: { increment: 1 } },
+    });
 
+    // Keep the current device signed in with a fresh token.
+    res.json({ token: signUserToken(updated) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ─── POST /auth/sign-out-all ─────────────────────────────────────────────────────────
+// Revokes every token for this user, including the one used for this request.
+
+router.post('/sign-out-all', authenticateJWT, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    await prisma.user.update({
+      where: { id: req.user!.sub },
+      data: { tokenVersion: { increment: 1 } },
+    });
     res.status(204).send();
   } catch (err) {
     next(err);

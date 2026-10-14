@@ -13,6 +13,11 @@
 | 3 | `20260907064515_kanban` | 2026-09-07 | `Board` (columns/labels as Json), `KanbanCard` — Float position, linkedEventId |
 | 4 | `20260907161241_notes` | 2026-09-07 | `NoteFolder`, `Note` — items as Json, passcodeHash (bcrypt), pinned, kind |
 | 5 | `20260916055913_bookmarks_library` | 2026-09-16 | `BookmarkGroup`, `Bookmark`, `LibraryShelf`, `LibraryDocument` — position ordering |
+| 6 | `20260918070603_ai_config` | 2026-09-18 | `UserAiConfig` — per-user Ollama configuration |
+| 7 | `20260924120000_unique_crosslinks` | 2026-09-24 | Unique cross-links between calendar events and kanban cards |
+| 8 | `20260926020000_event_color` | 2026-09-26 | Calendar event custom colors |
+| 9 | `20260926120000_card_checklists_colors_board_stars` | 2026-09-26 | Card checklists, card colors, board star flags |
+| 10 | `20261014120000_token_version` | 2026-10-14 | `User.tokenVersion` column for server-side JWT revocation |
 
 ---
 
