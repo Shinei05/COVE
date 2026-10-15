@@ -1,4 +1,5 @@
 import type { Board, CalendarEvent, CalendarSource, Card } from './api';
+import { wallClockString } from './calendar';
 
 export type AgendaItem = {
   id: string;
@@ -14,6 +15,7 @@ export type AgendaItem = {
   cardId?: string;
   eventId?: string;
   eventBaseStart?: string;
+  eventOccurrenceStart?: string;
   displayZone?: string;
 };
 
@@ -92,10 +94,10 @@ export function buildMobileAgenda({ events, calendars, cards, boards, timeZone, 
       const end = new Date(start.getTime() + duration);
       if (end < now || start > horizonEnd) return;
       eventItems.push({
-        id: `${event.id}_${start.toISOString()}`, eventId: event.id, eventBaseStart: event.start, displayZone: timeZone, kind: 'event', title: event.title, when: start,
-        dayLabel: dayLabel(start, now), timeLabel: timeLabel(start),
+        id: `${event.id}_${start.toISOString()}`, eventId: event.id, eventBaseStart: event.start, eventOccurrenceStart: wallClockString(date), displayZone: timeZone, kind: 'event', title: event.title, when: start,
+        dayLabel: dayLabel(date, now), timeLabel: event.allDay ? 'All day' : `${timeLabel(date)}${event.timeZone !== timeZone ? ` (${event.timeZone.replace(/_/g, ' ')})` : ''}`,
         source: calendarById.get(event.calendarId)?.name ?? 'Calendar', color: event.color || '#2563c9',
-        overdue: false, today: calendarDaysBetween(start, now) === 0,
+        overdue: false, today: calendarDaysBetween(date, now) === 0,
       });
     };
     if (event.recurrence.freq === 'none') {

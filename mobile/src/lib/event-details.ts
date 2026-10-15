@@ -7,7 +7,7 @@ export function eventSchedule(event: CalendarEvent, occurrenceStart?: string) {
   const finish = new Date(start.getTime() + Math.max(0, end.getTime() - base.getTime()));
   if (!Number.isFinite(start.getTime()) || !Number.isFinite(finish.getTime())) return { date: 'Date unavailable', time: '' };
   const date = (value: Date) => value.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const time = (value: Date) => value.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const time = (value: Date) => value.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
   const sameDay = start.getFullYear() === finish.getFullYear() && start.getMonth() === finish.getMonth() && start.getDate() === finish.getDate();
   return { date: sameDay ? date(start) : `${date(start)} – ${date(finish)}`, time: event.allDay ? 'All day' : `${time(start)} – ${time(finish)}` };
 }

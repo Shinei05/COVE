@@ -9,7 +9,7 @@
     "build": "tsc --project tsconfig.json",
     "typecheck": "tsc --noEmit",
     "test:safety": "node --test tests/database-safety.test.mjs",
-    "test:jwt": "npm run build && node --test tests/jwt-claims.test.mjs",
+    "test:notifications": "npm run build && node --test tests/notifications.test.mjs",
     "test:note-access": "npm run build && node --test tests/note-access.test.mjs",
     "test:integration": "npm run build && node --test tests/api.test.mjs",
     "start": "node dist/index.js",

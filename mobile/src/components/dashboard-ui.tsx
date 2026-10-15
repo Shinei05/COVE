@@ -64,7 +64,7 @@ function AgendaRow({ item }: { item: AgendaItem }) {
       <Text style={s.timeLabel}>{item.timeLabel}</Text>
     </View>
   </>;
-  return <Pressable accessibilityRole="button" accessibilityLabel={`Open ${item.title}`} onPress={() => cardId ? router.push({ pathname: '/(app)/card/[id]', params: { id: cardId } }) : item.eventId ? router.push({ pathname: '/(app)/event/[id]', params: { id: item.eventId, occurrenceStart: item.when.toISOString(), baseStart: item.eventBaseStart, displayZone: item.displayZone } }) : router.push('/(app)/(tabs)/calendar')} style={s.listRow}>{contents}</Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityLabel={`Open ${item.title}`} onPress={() => cardId ? router.push({ pathname: '/(app)/card/[id]', params: { id: cardId } }) : item.eventId ? router.push({ pathname: '/(app)/event/[id]', params: { id: item.eventId, occurrenceStart: item.eventOccurrenceStart, baseStart: item.eventBaseStart } }) : router.push('/(app)/(tabs)/calendar')} style={s.listRow}>{contents}</Pressable>;
 }
 
 export function AttentionPanel({ overdue, boards, now }: { overdue: Card[]; boards: Board[]; now: Date }) {

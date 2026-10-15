@@ -22,7 +22,10 @@ export function calendarDays(anchor: Date, view: string, weekStartsOn: number) {
   const count = view === 'week' ? 7 : Math.ceil((dayNumber(last) - dayNumber(start) + 1) / 7) * 7;
   return Array.from({ length: count }, (_, index) => addDays(start, index));
 }
-export type Occurrence = { key: string; event: CalendarEvent; start: Date; end: Date };
+export function wallClockString(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}T${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+export type Occurrence = { key: string; event: CalendarEvent; start: Date; end: Date; eventStart: string };
 export function expandOccurrences(events: CalendarEvent[], from: Date, to: Date, displayZone: string): Occurrence[] {
   const result: Occurrence[] = [];
   for (const event of events) {
@@ -36,7 +39,7 @@ export function expandOccurrences(events: CalendarEvent[], from: Date, to: Date,
       // Same wall-clock display model as the web calendar. Reminders use actual instants.
       const shift = zoneOffset(base, displayZone) - zoneOffset(base, event.timeZone || 'UTC');
       const start = new Date(wall.getTime() + shift * 60000), finish = new Date(start.getTime() + duration);
-      if (finish >= from && start <= to) result.push({ key: `${event.id}_${start.toISOString()}`, event, start, end: finish });
+      if (finish >= from && start <= to) result.push({ key: `${event.id}_${start.toISOString()}`, event, start, end: finish, eventStart: wallClockString(wall) });
     };
     if (rule.freq === 'none') { push(base); continue; }
     const unit = rule.freq === 'custom' ? rule.unit ?? 'day' : rule.freq === 'weekly' ? 'week' : rule.freq === 'monthly' ? 'month' : 'day';

@@ -61,7 +61,7 @@ export function ActivityCalendar() {
         </ScrollView>
       </View>
       <View style={s.legend}><CoveText kind="small" color={colors.muted}>Less</CoveText>{[colors.sunken, ...palettes[category === 'kanban' ? 'kanban' : category === 'checklist' ? 'checklist' : 'calendar']].map(color => <View key={color} style={[s.swatch, { backgroundColor: color }]} />)}<CoveText kind="small" color={colors.muted}>More</CoveText></View>
-      <CoveText kind="small" color={colors.muted}>{filtered.length} activities · {counts.size} active days over {months} months</CoveText>
+      <CoveText kind="small" color={colors.muted}>{filtered.length} activities ï¿½ {counts.size} active days over {months} months</CoveText>
       <View style={s.inspector}><CoveText kind="label">{new Date(inspectedDate + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' })}</CoveText>{!inspected.length ? <CoveText kind="small" color={colors.muted}>No activity for this day.</CoveText> : inspected.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`Open ${item.title}`} style={s.entry} onPress={() => router.push({ pathname: item.category === 'calendar' ? '/(app)/event/[id]' : item.category === 'kanban' ? '/(app)/card/[id]' : '/(app)/note/[id]', params: { id: item.targetId } })}><View style={{ flex: 1 }}><CoveText kind="label">{item.title}</CoveText><CoveText kind="small" color={colors.muted}>{item.detail}</CoveText></View><ChevronRight size={18} color={colors.subtle} /></Pressable>)}</View>
       <CoveText kind="small" color={colors.subtle}>Based on current workspace data. Web-only activity logs are stored in your browser and are not synced.</CoveText>
     </>}

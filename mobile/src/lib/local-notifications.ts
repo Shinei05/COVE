@@ -9,3 +9,5 @@ export { cancelScheduledNotificationAsync } from 'expo-notifications/build/cance
 export { scheduleNotificationAsync } from 'expo-notifications/build/scheduleNotificationAsync';
 export { AndroidImportance } from 'expo-notifications/build/NotificationChannelManager.types';
 export { SchedulableTriggerInputTypes } from 'expo-notifications/build/Notifications.types';
+export { addNotificationResponseReceivedListener, getLastNotificationResponse, clearLastNotificationResponse } from 'expo-notifications/build/NotificationsEmitter';
+export { dismissAllNotificationsAsync } from 'expo-notifications/build/dismissAllNotificationsAsync';

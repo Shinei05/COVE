@@ -10,16 +10,17 @@ import { colors } from '@/design/tokens';
 import { eventSchedule, repeatDescription } from '@/lib/event-details';
 
 export default function EventDetailsScreen() {
-  const { id, occurrenceStart, displayZone, baseStart } = useLocalSearchParams<{ id: string; occurrenceStart?: string; displayZone?: string; baseStart?: string }>();
+  const { id, occurrenceStart, baseStart } = useLocalSearchParams<{ id: string; occurrenceStart?: string; baseStart?: string }>();
   const { events, calendars, cards, loaded, loading, error, refresh } = useWorkspace();
   useWorkspaceFocus();
   const event = events.find(item => item.id === id);
   const calendar = calendars.find(item => item.id === event?.calendarId);
   const card = cards.find(item => item.id === event?.linkedCardId);
-  // Use the display-wall-clock occurrence from Calendar/Up next. Discard it if the series start changes.
+  // Routes carry the occurrence in the event's own wall-clock time, not
+  // the shifted time used to position it in the calendar's display zone.
   const selectedStart = event && baseStart === event.start ? occurrenceStart : undefined;
   const schedule = event ? eventSchedule(event, selectedStart) : null;
-  const zone = selectedStart ? displayZone ?? event?.timeZone : event?.timeZone;
+  const zone = event?.timeZone;
   const reminder = event?.reminderMinutes;
   return <SafeAreaView style={s.screen}>
     <View style={s.header}>
