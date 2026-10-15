@@ -86,6 +86,54 @@ test('isolated API baseline: auth, validation, persistence, ownership, and clean
     assert.equal(wrongPassword.message, 'Invalid credentials');
     assert.equal(unknownEmail.message, wrongPassword.message);
 
+    // ── Token revocation tests ──
+    const revUser = await request('/auth/sign-up', {
+      method: 'POST', status: 201, body: { name: 'Revoke User', email: 'revoke@cove.test', password },
+    });
+    const tokenA = revUser.token;
+
+    // 1. Password change revokes old token
+    const newPass = 'CoveNewPassword456!';
+    const pwChangeRes = await request('/auth/change-password', {
+      method: 'POST', token: tokenA, body: { currentPassword: password, newPassword: newPass },
+    });
+    assert.ok(pwChangeRes.token, 'Password change returns fresh token');
+    const tokenB = pwChangeRes.token;
+
+    // Old tokenA must now be rejected with 401 TOKEN_EXPIRED
+    const expiredA = await request('/auth/me', { token: tokenA, status: 401 });
+    assert.equal(expiredA.code, 'TOKEN_EXPIRED');
+
+    // Fresh tokenB must work
+    const identB = await request('/auth/me', { token: tokenB });
+    assert.equal(identB.user.id, revUser.user.id);
+
+    // 2. Email change revokes previous tokens and returns fresh token
+    const emailChangeRes = await request('/auth/profile', {
+      method: 'PATCH', token: tokenB, body: { email: 'revoked-new@cove.test' },
+    });
+    assert.ok(emailChangeRes.token, 'Email change returns fresh token');
+    const tokenC = emailChangeRes.token;
+
+    // Old tokenB must now be rejected with 401 TOKEN_EXPIRED
+    const expiredB = await request('/auth/me', { token: tokenB, status: 401 });
+    assert.equal(expiredB.code, 'TOKEN_EXPIRED');
+
+    // Fresh tokenC must work
+    const identC = await request('/auth/me', { token: tokenC });
+    assert.equal(identC.user.email, 'revoked-new@cove.test');
+
+    // 3. Sign out of all devices revokes all tokens
+    await request('/auth/sign-out-all', { method: 'POST', token: tokenC, status: 204 });
+    const expiredC = await request('/auth/me', { token: tokenC, status: 401 });
+    assert.equal(expiredC.code, 'TOKEN_EXPIRED');
+
+    // 4. Token without version claim (legacy token) is rejected
+    const jwt = require('jsonwebtoken');
+    const legacyToken = jwt.sign({ sub: revUser.user.id, email: 'revoked-new@cove.test' }, process.env.JWT_SECRET);
+    const expiredLegacy = await request('/auth/me', { token: legacyToken, status: 401 });
+    assert.equal(expiredLegacy.code, 'TOKEN_EXPIRED');
+
     const { folders } = await request('/note-folders', { token: owner.token });
     assert.ok(folders.length > 0, 'Signup provisions a note folder');
     const { note } = await request('/notes', {

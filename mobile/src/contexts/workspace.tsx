@@ -99,9 +99,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const setTemporaryFiles = useCallback((key: string, files: TemporaryFile[]) => setTemporary(previous => ({ token, files: { ...(previous.token === token ? previous.files : {}), [key]: files } })), [token]);
   useEffect(() => { if (!token) setTemporary({ token: null, files: {} }); }, [token]);
 
-  const handleError = useCallback(async (reason: unknown) => {
+  const handleError = useCallback(async (reason: unknown, failedToken: string | null) => {
     if (reason instanceof ApiError && reason.code === 'TOKEN_EXPIRED') {
-      await expire();
+      await expire(failedToken);
       return;
     }
     setError(reason instanceof Error ? reason.message : 'The workspace could not be loaded.');
@@ -143,7 +143,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       catch (reason) { setReminderError(reason instanceof Error ? reason.message : 'Your event is saved, but its phone reminder could not be scheduled.'); }
     } catch (reason) {
       if (recentRefresh.current === attempt) recentRefresh.current = { token: null, at: 0 };
-      await handleError(reason);
+      await handleError(reason, attempt.token);
     } finally {
       setLoading(false);
     }
@@ -165,7 +165,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const request = useCallback(async <T,>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', body?: unknown, headers?: Record<string, string>): Promise<T> => {
     try { return await apiRequest<T>(path, method, body, token, headers); }
-    catch (reason) { if (reason instanceof ApiError && reason.code === 'TOKEN_EXPIRED') await expire(); throw reason; }
+    catch (reason) { if (reason instanceof ApiError && reason.code === 'TOKEN_EXPIRED') await expire(token); throw reason; }
   }, [token, expire]);
   const write = useCallback(async <T,>(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown, headers?: Record<string, string>): Promise<T> => {
     setError(null);
@@ -174,10 +174,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       await refresh();
       return result;
     } catch (reason) {
-      await handleError(reason);
+      await handleError(reason, token);
       throw reason;
     }
-  }, [request, refresh, handleError]);
+  }, [token, request, refresh, handleError]);
 
   const createCard = useCallback(async (body: { boardId: string; columnId: string; title: string; description: string; dueDate: string | null }) => {
     await write('/cards', 'POST', body);

@@ -67,6 +67,8 @@ interface SessionValue {
   signIn: (email: string, password: string) => Promise<AuthResult>;
   signUp: (name: string, email: string, password: string) => Promise<AuthResult>;
   signOut: () => Promise<void>;
+  /** Revoke every session for this account (all devices), then sign out here. */
+  signOutAll: () => Promise<AuthResult>;
   expireSession: (expectedToken?: string | null) => void;
   registerBeforeSignOut: (handler: () => Promise<void>) => () => void;
   completeOnboarding: () => Promise<void>;
@@ -94,32 +96,37 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true); // true until first /auth/me resolves
 
-  const expireSession = useCallback((expectedToken?: string | null) => {
+  const expireSession = useCallback(() => {
     clearAiChat();
-    if (expectedToken === undefined || tokenStore.get() === expectedToken) tokenStore.clear();
+    tokenStore.clear();
     setUser(null);
   }, []);
 
   useEffect(() => onSessionExpired(expireSession), [expireSession]);
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === 'cove_token' && event.newValue !== event.oldValue) expireSession(event.oldValue);
+      if (event.key === 'cove_auth_event' && event.newValue?.startsWith('logout:')) {
+        expireSession();
+      }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, [expireSession]);
 
-  // On mount: restore session from localStorage JWT
+  // On mount: restore session from HttpOnly cookie via /auth/me
   useEffect(() => {
-    const stored = tokenStore.get();
-    if (!stored) {
-      setLoading(false);
-      return;
-    }
+    // Purge any legacy raw JWT token from localStorage to eliminate XSS exposure
+    tokenStore.clear();
+
     api
       .get<{ user: ServerUser }>('/auth/me')
-      .then(({ user: u }) => { if (tokenStore.get() === stored) setUser(toUser(u)); })
-      .catch(() => { if (tokenStore.get() === stored) { tokenStore.clear(); clearAiChat(); } })
+      .then(({ user: u }) => {
+        setUser(toUser(u));
+      })
+      .catch(() => {
+        clearAiChat();
+        setUser(null);
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -127,12 +134,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = useCallback(async (email: string, password: string): Promise<AuthResult> => {
     try {
-      const { token, user: u } = await api.post<{ token: string; user: ServerUser }>(
+      const { user: u } = await api.post<{ token: string; user: ServerUser }>(
         '/auth/sign-in',
         { email, password }
       );
-      tokenStore.set(token);
+      tokenStore.clear();
       setUser(toUser(u));
+      try { localStorage.setItem('cove_auth_event', `login:${Date.now()}`); } catch { /* noop */ }
       return { ok: true };
     } catch (err) {
       const msg =
@@ -148,12 +156,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     async (name: string, email: string, password: string): Promise<AuthResult> => {
       try {
         const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-        const { token, user: u } = await api.post<{ token: string; user: ServerUser }>(
+        const { user: u } = await api.post<{ token: string; user: ServerUser }>(
           '/auth/sign-up',
           { name, email, password, timeZone }
         );
-        tokenStore.set(token);
+        tokenStore.clear();
         setUser(toUser(u));
+        try { localStorage.setItem('cove_auth_event', `login:${Date.now()}`); } catch { /* noop */ }
         return { ok: true };
       } catch (err) {
         const msg =
@@ -168,10 +177,35 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     await beforeSignOut.current?.();
+    try {
+      await api.post('/auth/sign-out');
+    } catch { /* proceed with local clearance */ }
     clearAiChat();
     tokenStore.clear();
     setUser(null);
+    try { localStorage.setItem('cove_auth_event', `logout:${Date.now()}`); } catch { /* noop */ }
   }, []);
+
+  // ── sign-out everywhere ─────────────────────────────────────────────────────────────
+
+  const signOutAll = useCallback(async (): Promise<AuthResult> => {
+    // Flush pending workspace writes while the token is still valid.
+    await beforeSignOut.current?.();
+    try {
+      await api.post('/auth/sign-out-all');
+    } catch (err) {
+      if (!(err instanceof ApiError && err.code === 'TOKEN_EXPIRED')) {
+        const msg = err instanceof ApiError ? err.message : 'Could not sign out of all devices.';
+        toastError('Could not sign out everywhere', msg);
+        return { ok: false, message: msg };
+      }
+    }
+    clearAiChat();
+    tokenStore.clear();
+    setUser(null);
+    try { localStorage.setItem('cove_auth_event', `logout:${Date.now()}`); } catch { /* noop */ }
+    return { ok: true };
+  }, [toastError]);
 
   // ── complete onboarding ───────────────────────────────────────────────────
 
@@ -192,7 +226,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       patch: Partial<Pick<User, 'name' | 'email' | 'timeZone' | 'weekStartsOn'>>
     ): Promise<AuthResult> => {
       try {
-        const { user: u } = await api.patch<{ user: ServerUser }>('/auth/profile', patch);
+        const { user: u } = await api.patch<{ user: ServerUser; token?: string }>('/auth/profile', patch);
+        tokenStore.clear();
         setUser(toUser(u));
         success('Profile saved');
         return { ok: true };
@@ -211,10 +246,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const changePassword = useCallback(
     async (current: string, next: string): Promise<AuthResult> => {
       try {
-        await api.post('/auth/change-password', {
+        await api.post<{ token: string }>('/auth/change-password', {
           currentPassword: current,
           newPassword: next,
         });
+        tokenStore.clear();
         success('Password updated');
         return { ok: true };
       } catch (err) {
@@ -269,6 +305,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       signIn,
       signUp,
       signOut,
+      signOutAll,
       expireSession,
       registerBeforeSignOut,
       completeOnboarding,
@@ -283,6 +320,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       signIn,
       signUp,
       signOut,
+      signOutAll,
       expireSession,
       registerBeforeSignOut,
       completeOnboarding,

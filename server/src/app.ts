@@ -1,7 +1,10 @@
 import './config'; // must be first — mutates DATABASE_URL
 import express from 'express';
 import rateLimit from 'express-rate-limit';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
 import { corsMiddleware, preflight } from './middleware/cors';
+import { csrfProtection } from './middleware/csrf';
 import { errorHandler } from './middleware/errorHandler';
 import { healthRouter } from './routes/health';
 import { authRouter } from './routes/auth';
@@ -22,10 +25,16 @@ export const app = express();
 
 // ─── Global Middleware ────────────────────────────────────────────────────────
 
+app.use(helmet({
+  contentSecurityPolicy: false,
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+}));
 app.use(corsMiddleware);
 app.use(preflight);
+app.use(cookieParser());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use(csrfProtection);
 
 // ─── Rate Limiting ────────────────────────────────────────────────────────────
 
