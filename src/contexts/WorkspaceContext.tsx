@@ -5,7 +5,7 @@ import type { Board, BoardLabel, KanbanCard } from '../types/kanban';
 import type { Note, NoteKind } from '../types/notes';
 import type { Bookmark } from '../types/bookmarks';
 import type { LibraryDocument } from '../types/library';
-import { api, token } from '../lib/api';
+import { api } from '../lib/api';
 import { WorkspaceStore, type Resource, type Transport } from '../lib/workspaceStore';
 import { useSession } from './SessionContext';
 import { useToast } from './ToastContext';
@@ -98,21 +98,14 @@ function WorkspaceSession({ children }: { children: React.ReactNode }) {
   const { toast, dismiss } = useToast();
   const latestSaveToast = useRef<string | null>(null);
   const [store] = useState(() => {
-    const sessionToken = token.get();
     const transport: Transport = (method, path, body, signal, headers) => {
-      if (!sessionToken || token.get() !== sessionToken) {
-        if (!token.get()) expireSession();
-        return Promise.reject(new Error('Session changed. Please sign in again.'));
-      }
-      const options = { signal, headers: { ...headers, Authorization: `Bearer ${sessionToken}` } };
+      const options = { signal, headers };
       if (method === 'GET') return api.get(path, options);
       if (method === 'DELETE') return api.delete(path, options);
       if (method === 'POST') return api.post(path, body, options);
       return api.patch(path, body, options);
     };
-    return new WorkspaceStore(transport, 800, () => {
-      if (sessionToken && token.get() === sessionToken) expireSession();
-    });
+    return new WorkspaceStore(transport, 800, expireSession);
   });
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const methods = useMemo(() => actions(store), [store]);

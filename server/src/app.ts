@@ -37,16 +37,34 @@ app.use(csrfProtection);
 
 // ─── Rate Limiting ────────────────────────────────────────────────────────────
 
-/** Strict limiter for auth endpoints — guards brute-force attacks. */
-const authLimiter = rateLimit({
+/**
+ * Brute-force guard for endpoints where credentials or codes are guessed
+ * (sign-in, verify-email, change-password). Only FAILED attempts (HTTP >= 400)
+ * count — a successful login never consumes the budget.
+ */
+const authFailureLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many requests',
+    code: 'RATE_LIMITED',
+    message: 'Too many failed attempts. Please try again in 15 minutes.',
+  },
+});
+
+/** Account creation can't be "guessed", so every attempt counts to limit signup spam. */
+const signUpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
     error: 'Too many requests',
     code: 'RATE_LIMITED',
-    message: 'Too many authentication attempts. Please try again in 15 minutes.',
+    message: 'Too many sign-up attempts. Please try again in 15 minutes.',
   },
 });
 
@@ -68,7 +86,11 @@ app.use(globalLimiter);
 // ─── Routes ──────────────────────────────────────────────────────────────────
 
 app.use('/health', healthRouter);
-app.use('/auth', authLimiter, authRouter);
+app.use('/auth/sign-in', authFailureLimiter);
+app.use('/auth/verify-email', authFailureLimiter);
+app.use('/auth/change-password', authFailureLimiter);
+app.use('/auth/sign-up', signUpLimiter);
+app.use('/auth', authRouter);
 app.use('/calendars', calendarsRouter);
 app.use('/events', eventsRouter);
 app.use('/boards', boardsRouter);
