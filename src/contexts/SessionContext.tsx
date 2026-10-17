@@ -96,6 +96,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true); // true until first /auth/me resolves
 
+
   const expireSession = useCallback(() => {
     clearAiChat();
     tokenStore.clear();
@@ -113,10 +114,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('storage', onStorage);
   }, [expireSession]);
 
-  // On mount: restore session from HttpOnly cookie via /auth/me
+  // On mount: restore session via stored token or HttpOnly cookie via /auth/me
   useEffect(() => {
-    // Purge any legacy raw JWT token from localStorage to eliminate XSS exposure
-    tokenStore.clear();
 
     api
       .get<{ user: ServerUser }>('/auth/me')
@@ -134,18 +133,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = useCallback(async (email: string, password: string): Promise<AuthResult> => {
     try {
-      const { user: u } = await api.post<{ token: string; user: ServerUser }>(
+      const { token, user: u } = await api.post<{ token: string; user: ServerUser }>(
         '/auth/sign-in',
         { email, password }
       );
-      tokenStore.clear();
+      tokenStore.set(token);
       setUser(toUser(u));
       try { localStorage.setItem('cove_auth_event', `login:${Date.now()}`); } catch { /* noop */ }
       return { ok: true };
     } catch (err) {
       const msg =
         err instanceof ApiError && err.code === 'INVALID_CREDENTIALS' ? 'Invalid credentials' :
-        err instanceof ApiError ? err.issues?.[0]?.message ?? err.message : 'Unable to sign in. Please try again.';
+          err instanceof ApiError ? err.issues?.[0]?.message ?? err.message : 'Unable to sign in. Please try again.';
       return { ok: false, message: msg };
     }
   }, []);
@@ -156,11 +155,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     async (name: string, email: string, password: string): Promise<AuthResult> => {
       try {
         const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-        const { user: u } = await api.post<{ token: string; user: ServerUser }>(
+        const { token, user: u } = await api.post<{ token: string; user: ServerUser }>(
           '/auth/sign-up',
           { name, email, password, timeZone }
         );
-        tokenStore.clear();
+        tokenStore.set(token);
         setUser(toUser(u));
         try { localStorage.setItem('cove_auth_event', `login:${Date.now()}`); } catch { /* noop */ }
         return { ok: true };
@@ -226,8 +225,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       patch: Partial<Pick<User, 'name' | 'email' | 'timeZone' | 'weekStartsOn'>>
     ): Promise<AuthResult> => {
       try {
-        const { user: u } = await api.patch<{ user: ServerUser; token?: string }>('/auth/profile', patch);
-        tokenStore.clear();
+        const { user: u, token: newToken } = await api.patch<{ user: ServerUser; token?: string }>('/auth/profile', patch);
+        if (newToken) tokenStore.set(newToken);
         setUser(toUser(u));
         success('Profile saved');
         return { ok: true };
@@ -246,11 +245,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const changePassword = useCallback(
     async (current: string, next: string): Promise<AuthResult> => {
       try {
-        await api.post<{ token: string }>('/auth/change-password', {
+        const { token: newToken } = await api.post<{ token: string }>('/auth/change-password', {
           currentPassword: current,
           newPassword: next,
         });
-        tokenStore.clear();
+        if (newToken) tokenStore.set(newToken);
         success('Password updated');
         return { ok: true };
       } catch (err) {
