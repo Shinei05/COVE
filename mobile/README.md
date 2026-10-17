@@ -19,13 +19,17 @@ Run `npx tsc --noEmit` and `npx expo lint` from this folder. The app can be bund
 
 Sign in or create an account. New accounts see a short introduction. Bottom navigation opens Dashboard, Calendar, Boards, Notes, Bookmarks, Library, and Settings. Swipe the navigation strip to reach all pages on a narrow phone. It adapts to system navigation insets and hides when the keyboard opens.
 
-- **Dashboard:** web-style summary tiles, Up next, Needs attention, and Recent notes. Event and note rows open their editors.
+- **Dashboard:** web-style summary tiles, Up next, Needs attention, and Recent notes. Event rows open expanded details; notes open their full-screen editors.
 - **Calendar:** month grid, day/week time grids, calendars, recurring event editing, reminders, and linked cards. Recurring edits and deletion affect the entire series.
 - **Boards:** board/column/label management, cards, completion, due dates, colors, checklists, attachments, and linked events.
 - **Notes:** searchable note list with previews, hamburger drawer for folders/pinned notes and organization, and a circular bottom-right + button. The creation popup offers Note or Checklist and opens a full-screen editor; Back returns to the list. Folder creation/rename/delete and type/sort filters live in the drawer. Unlock tokens stay in memory, locked-note contents are excluded from list previews/search, and protected editor content is cleared when leaving or backgrounding the app.
 - **Bookmarks:** groups, search, saved URLs, notes, and editing. Only HTTP/HTTPS links open externally.
 - **Library:** shelves, document search, rename/star/delete, file selection and sharing.
-- **Settings:** profile, password, email verification, time zone, and week start.
+- **Settings:** profile, password, email verification, time zone, week start, and notification permissions, delivery, start/end alerts, and a test notification.
+
+## Event notifications
+
+See [NOTIFICATIONS.md](./NOTIFICATIONS.md) for phone scheduling, Firebase/FCM setup, backend deployment, rebuilding the APK, and physical-phone verification. Scheduled reminders work while Cove is closed; remote delivery additionally requires Firebase credentials and the new backend migration on an always-on server.
 
 Pull down on a page to refresh changes made on the web. Writes refresh server data after confirmation. No offline editing is supported.
 
@@ -45,6 +49,6 @@ Mobile selectors use dropdowns globally: single-choice fields close after select
 
 File storage matches the current web implementation: only Library document metadata is saved to the API. Selected files and card attachments stay local during the current login session. They are unavailable after restarting or signing out, and are not uploaded to permanent storage. The file picker accepts Cove's document/image/archive formats up to 50 MB per file. Use Download / share to export an available local file through the phone's sharing sheet, or open an existing HTTP/HTTPS download URL. A missing file produces an explanation instead of a broken download.
 
-Choose **Enable phone reminders** in Calendar to request notification permission. Cove schedules up to 60 local reminders for the next 30 days when it refreshes; open the app periodically to incorporate web changes and extend that window. These are local notifications, with no remote push service. Device delivery and timing remain to be verified. A scheduling error does not undo a saved event.
+Enable notifications in Settings or the Calendar. Phone scheduling keeps the nearest 60 alerts within 31 days and includes optional start/end alerts. Remote push support is implemented but requires Firebase/FCM configuration, the backend migration, and an always-on API. See `NOTIFICATIONS.md`. Device delivery and timing remain to be verified. A scheduling error does not undo a saved event.
 
 The API now includes authenticated label rename/delete routes. Restart a non-watching server to load them. No database schema migration was added. See [CHECKLIST.md](./CHECKLIST.md) for implementation status and the deferred phone/visual verification pass.

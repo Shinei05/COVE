@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { syncReminders } from '@/lib/reminders';
+import { enableReminders, syncReminders } from '@/lib/reminders';
+import { defaultReminderSettings, readReminderSettings, registerRemoteNotifications, remotePushAvailable, storeReminderSettings, type ReminderSettings } from '@/lib/push-device';
+import { AppState } from 'react-native';
 import { insertionPosition } from '@/lib/kanban';
 import type { TemporaryFile } from '@/lib/files';
 import { apiRequest, ApiError, type Board, type Card, type CalendarEvent, type CalendarSource, type DashboardNote, type NamedGroup, type Bookmark, type LibraryDocument } from '@/lib/api';
@@ -20,6 +22,8 @@ type Workspace = {
   temporaryFiles: Record<string, TemporaryFile[]>;
   setTemporaryFiles: (key: string, files: TemporaryFile[]) => void;
   reminderError: string | null;
+  notificationSettings: ReminderSettings;
+  configureNotifications: (settings: ReminderSettings) => Promise<void>;
   request: <T>(path: string, method?: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: unknown, headers?: Record<string, string>) => Promise<T>;
   mutate: <T>(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown, headers?: Record<string, string>) => Promise<T>;
   loading: boolean;
@@ -48,6 +52,49 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const recentRefresh = useRef<{ token: string | null; at: number }>({ token: null, at: 0 });
   const [reminderError, setReminderError] = useState<string | null>(null);
+  const [notificationState, setNotificationState] = useState<{ ownerId: string; settings: ReminderSettings } | null>(null);
+  const notificationSettings = notificationState?.ownerId === user?.id ? notificationState?.settings ?? defaultReminderSettings : defaultReminderSettings;
+  const notificationOwner = useRef(user?.id);
+  notificationOwner.current = user?.id;
+  const notificationAccountId = user?.id;
+  const configureNotifications = useCallback(async (settings: ReminderSettings) => {
+    if (!user || !token) throw new Error('Sign in to configure reminders.');
+    const accountId = user.id;
+    try {
+      if (settings.enabled && settings.mode === 'remote' && !remotePushAvailable) throw new Error('Push delivery is not available in this build. Use phone scheduling for now.');
+      if (settings.enabled) await enableReminders();
+      // Cancel local alarms before a remote registration attempt, including
+      // ambiguous network timeouts, so both methods cannot run together.
+      if (settings.enabled && settings.mode === 'remote') {
+        await storeReminderSettings(accountId, settings);
+        await syncReminders(accountId, [], settings);
+      }
+      const mode = await registerRemoteNotifications(accountId, token, settings);
+      const saved = { ...settings, mode };
+      await storeReminderSettings(accountId, saved);
+      if (notificationOwner.current !== accountId) return;
+      setNotificationState({ ownerId: accountId, settings: saved });
+      await syncReminders(accountId, events, saved);
+      setReminderError(null);
+    } catch (reason) {
+      if (notificationOwner.current === accountId) {
+        setNotificationState({ ownerId: accountId, settings: await readReminderSettings(accountId) });
+        setReminderError(reason instanceof Error ? reason.message : 'Notifications could not be configured.');
+      }
+      throw reason;
+    }
+  }, [user, token, events]);
+  useEffect(() => {
+    if (!notificationAccountId || !token) { setNotificationState(null); return; }
+    const accountId = notificationAccountId;
+    let cancelled = false;
+    void readReminderSettings(accountId).then(async settings => {
+      if (cancelled) return;
+      setNotificationState({ ownerId: accountId, settings });
+      if (settings.enabled && settings.mode === 'remote') await registerRemoteNotifications(accountId, token, settings);
+    }).catch(() => { if (!cancelled) setReminderError('Reminder setup could not be restored. Open Settings → Notifications to retry.'); });
+    return () => { cancelled = true; };
+  }, [notificationAccountId, token]);
   const [temporary, setTemporary] = useState<{ token: string | null; files: Record<string, TemporaryFile[]> }>({ token: null, files: {} });
   const setTemporaryFiles = useCallback((key: string, files: TemporaryFile[]) => setTemporary(previous => ({ token, files: { ...(previous.token === token ? previous.files : {}), [key]: files } })), [token]);
   useEffect(() => { if (!token) setTemporary({ token: null, files: {} }); }, [token]);
@@ -81,6 +128,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         apiRequest<{ shelves: NamedGroup[] }>('/shelves', 'GET', undefined, token),
         apiRequest<{ documents: LibraryDocument[] }>('/documents', 'GET', undefined, token),
       ]);
+      if (notificationOwner.current !== user.id) return;
       setBoards(boardResult.boards);
       setCards(cardResult.cards);
       setCalendars(calendarResult.calendars);
@@ -89,6 +137,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setCollections({ folders: folderResult.folders, groups: groupResult.groups, bookmarks: bookmarkResult.bookmarks, shelves: shelfResult.shelves, documents: documentResult.documents });
       setOwnerId(user.id);
       setLoaded(true);
+      // Writes await refresh, so persist the native alarms before reporting
+      // the event save complete and allowing the user to close the app.
+      try { await syncReminders(user.id, eventResult.events); }
+      catch (reason) { setReminderError(reason instanceof Error ? reason.message : 'Your event is saved, but its phone reminder could not be scheduled.'); }
     } catch (reason) {
       if (recentRefresh.current === attempt) recentRefresh.current = { token: null, at: 0 };
       await handleError(reason, attempt.token);
@@ -102,6 +154,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (recent.token === token && Date.now() - recent.at < 30_000) return;
     await refresh();
   }, [token, refresh]);
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', state => {
+      if (state !== 'active') return;
+      void refresh();
+      if (user && token && notificationSettings.enabled && notificationSettings.mode === 'remote') void registerRemoteNotifications(user.id, token, notificationSettings).catch(() => setReminderError('Push registration could not be refreshed. Retry in Settings → Notifications.'));
+    });
+    return () => listener.remove();
+  }, [refresh, user, token, notificationSettings]);
 
   const request = useCallback(async <T,>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', body?: unknown, headers?: Record<string, string>): Promise<T> => {
     try { return await apiRequest<T>(path, method, body, token, headers); }
@@ -134,9 +194,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [cards, boards, write]);
 
   const sameUser = Boolean(user && ownerId === user.id);
-  useEffect(() => { if (!user || sameUser) void syncReminders(user?.id ?? null, sameUser ? events : []).then(() => setReminderError(null)).catch(() => setReminderError('Your events are saved, but phone reminders could not be scheduled. Check notification permissions and refresh.')); }, [user, sameUser, events]);
+  useEffect(() => {
+    if (!user || (sameUser && notificationState?.ownerId === user.id)) void syncReminders(user?.id ?? null, sameUser ? events : [], notificationSettings).catch(reason => setReminderError(reason instanceof Error ? reason.message : 'Phone reminders could not be scheduled. Check permissions and refresh.'));
+  }, [user, sameUser, events, notificationState, notificationSettings]);
   const value = useMemo(() => ({ boards: sameUser ? boards : [], cards: sameUser ? cards : [], calendars: sameUser ? calendars : [], events: sameUser ? events : [], notes: sameUser ? notes : [], folders: sameUser ? collections.folders : [], groups: sameUser ? collections.groups : [], bookmarks: sameUser ? collections.bookmarks : [], shelves: sameUser ? collections.shelves : [], documents: sameUser ? collections.documents : [], temporaryFiles: token && temporary.token === token ? temporary.files : {}, setTemporaryFiles, reminderError, request, mutate: write, loading, loaded: sameUser && loaded, error: sameUser || !loaded ? error : null, refresh, createCard, updateCard, moveCard }), [sameUser, boards, cards, calendars, events, notes, collections, temporary, token, setTemporaryFiles, reminderError, request, write, loading, loaded, error, refresh, createCard, updateCard, moveCard]);
-  const contextValue = useMemo(() => ({ ...value, refreshOnFocus }), [value, refreshOnFocus]);
+  const contextValue = useMemo(() => ({ ...value, refreshOnFocus, notificationSettings, configureNotifications }), [value, refreshOnFocus, notificationSettings, configureNotifications]);
   return <WorkspaceContext.Provider value={contextValue}>{children}</WorkspaceContext.Provider>;
 }
 

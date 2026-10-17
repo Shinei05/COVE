@@ -43,7 +43,7 @@ This tracks the native Expo app against Cove's web experience. A checked item me
 Implementation notes:
 
 - File behavior intentionally matches the web's current temporary storage. Library details sync through the API; file contents and card attachments remain available only during the current mobile login session. Restarting or signing out clears access to those temporary files. Permanent storage is a later milestone.
-- Phone reminders require notification permission. Refresh schedules up to 60 upcoming reminders within 30 days; changes made on the web require another mobile refresh. Remote push notifications are outside this milestone.
+- Phone scheduling requires notification permission and keeps the nearest 60 alerts within 31 days. Web changes require mobile refresh in this mode. Remote delivery is implemented and awaits Firebase/FCM setup, deployment of the additive migration, and an always-on API. See `NOTIFICATIONS.md`.
 - Label rename/delete uses the added authenticated API routes in `server/src/routes/boards.ts`; restart the API if it is not running with automatic reload.
 - Mobile lint and TypeScript, plus server TypeScript, are implementation gates. Physical-device, screenshot, cross-platform, and end-to-end verification are deferred to the next pass as requested.
 
@@ -77,6 +77,11 @@ Implementation notes:
 - [ ] Test the same flows on iOS through Expo Go or a development build.
 
 ## 5. Prepare a release
+
+- [x] Implement event reminder offsets, optional start/end alerts, sound, test notifications, notification tap navigation, and sign-out revocation.
+- [x] Implement authenticated push-device registration and a backend worker with atomic delivery claims, retries, receipts, and invalid-token cleanup.
+- [ ] Configure Firebase/FCM credentials in EAS, deploy the push migration, enable the always-on backend worker, and rebuild the APK.
+- [ ] Verify notifications with the app open, backgrounded, and normally closed; test edits/deletions, offline phone scheduling, remote web changes, duplicate prevention, and sign-out.
 
 - [ ] Provide a stable, reachable HTTPS API address for installed builds.
 - [ ] Create development and release build configurations, app identifiers, icons, and splash assets.
