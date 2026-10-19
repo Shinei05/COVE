@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { CheckIcon, GripVerticalIcon, PlusIcon, XIcon } from 'lucide-react';
 import type { ChecklistItem } from '../../types/notes';
 import { uid } from '../../utils/id';
@@ -17,6 +17,20 @@ export function ChecklistEditor({ items, onChange }: ChecklistEditorProps) {
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [dropPosition, setDropPosition] = useState<'before' | 'after' | null>(null);
+  const [focusTarget, setFocusTarget] = useState<{ id: string; cursor?: 'start' | 'end' } | null>(null);
+  const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+
+  useEffect(() => {
+    if (focusTarget) {
+      const input = inputRefs.current.get(focusTarget.id);
+      if (input) {
+        input.focus();
+        const pos = focusTarget.cursor === 'end' ? input.value.length : 0;
+        input.setSelectionRange(pos, pos);
+        setFocusTarget(null);
+      }
+    }
+  }, [focusTarget, items]);
 
   const done = items.filter((item) => item.done || checklistMarkerIsChecked(item.text)).length;
 
@@ -35,8 +49,9 @@ export function ChecklistEditor({ items, onChange }: ChecklistEditorProps) {
     onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   };
 
-  const addItem = (afterId?: string) => {
-    const item: ChecklistItem = { id: uid('chk'), text: '', done: false };
+  const addItem = (afterId?: string, text = '') => {
+    const item: ChecklistItem = { id: uid('chk'), text, done: false };
+    setFocusTarget({ id: item.id, cursor: 'start' });
     if (!afterId) {
       onChange([...items, item]);
       return;
@@ -167,6 +182,13 @@ export function ChecklistEditor({ items, onChange }: ChecklistEditorProps) {
 
               {/* Text Input */}
               <input
+                ref={(el) => {
+                  if (el) {
+                    inputRefs.current.set(item.id, el);
+                  } else {
+                    inputRefs.current.delete(item.id);
+                  }
+                }}
                 draggable={false}
                 value={text}
                 placeholder="Add an item"
@@ -185,9 +207,30 @@ export function ChecklistEditor({ items, onChange }: ChecklistEditorProps) {
                     moveItemByOffset(item.id, 1);
                   } else if (e.key === 'Enter') {
                     e.preventDefault();
-                    addItem(item.id);
+                    const cursor = e.currentTarget.selectionStart ?? text.length;
+                    if (cursor < text.length) {
+                      const before = text.slice(0, cursor);
+                      const after = text.slice(cursor);
+                      const nextItem: ChecklistItem = { id: uid('chk'), text: after, done: false };
+                      setFocusTarget({ id: nextItem.id, cursor: 'start' });
+                      const index = items.findIndex((i) => i.id === item.id);
+                      const updatedCurrent = { ...item, text: before };
+                      onChange([
+                        ...items.slice(0, index),
+                        updatedCurrent,
+                        nextItem,
+                        ...items.slice(index + 1),
+                      ]);
+                    } else {
+                      addItem(item.id);
+                    }
                   } else if (e.key === 'Backspace' && text === '' && items.length > 1) {
                     e.preventDefault();
+                    const index = items.findIndex((i) => i.id === item.id);
+                    const targetItem = items[index - 1] ?? items[index + 1];
+                    if (targetItem) {
+                      setFocusTarget({ id: targetItem.id, cursor: 'end' });
+                    }
                     onChange(items.filter((i) => i.id !== item.id));
                   }
                 }}
