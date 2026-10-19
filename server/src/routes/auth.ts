@@ -8,6 +8,11 @@ import { authenticateJWT } from '../middleware/auth';
 import { setAuthCookies, clearAuthCookies, CSRF_COOKIE_NAME, getCsrfCookieOptions } from '../middleware/cookies';
 import { createError } from '../middleware/errorHandler';
 import { logger } from '../logger';
+import {
+  sendVerificationEmail,
+  sendPasswordSecurityEmail,
+  sendPasswordChangeAlertEmail,
+} from '../lib/mailer';
 
 const router = Router();
 
@@ -79,6 +84,16 @@ const changePasswordSchema = z.object({
 
 const verifyEmailSchema = z.object({
   code: z.string().trim().regex(/^\d{6}$/, 'Verification code must be 6 digits'),
+});
+
+const requestPasswordResetSchema = z.object({
+  email: z.string().email('Invalid email address'),
+});
+
+const resetPasswordSchema = z.object({
+  email: z.string().email('Invalid email address'),
+  code: z.string().trim().regex(/^\d{6}$/, 'Verification code must be 6 digits'),
+  newPassword: passwordSchema,
 });
 
 // ─── POST /auth/sign-up ───────────────────────────────────────────────────────
@@ -263,6 +278,12 @@ router.post('/send-verification', authenticateJWT, async (req: Request, res: Res
       },
     });
 
+    try {
+      await sendVerificationEmail(user.email, user.name, rawCode);
+    } catch (mailErr) {
+      logger.error({ err: mailErr, userId: user.id }, '[AUTH] Failed to dispatch verification email');
+    }
+
     logger.info(
       {
         userId: user.id,
@@ -365,9 +386,106 @@ router.post('/change-password', authenticateJWT, async (req: Request, res: Respo
       data: { passwordHash, tokenVersion: { increment: 1 } },
     });
 
+    try {
+      await sendPasswordChangeAlertEmail(user.email, user.name);
+    } catch (mailErr) {
+      logger.error({ err: mailErr, userId: user.id }, '[AUTH] Failed to dispatch password change alert email');
+    }
+
     const freshToken = signUserToken(updated);
     setAuthCookies(res, freshToken);
     res.json({ token: freshToken });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ─── POST /auth/request-password-reset ────────────────────────────────────────
+
+router.post('/request-password-reset', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { email } = requestPasswordResetSchema.parse(req.body);
+    const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+
+    if (user) {
+      const rawCode = crypto.randomInt(100000, 1000000).toString();
+      const tokenHash = crypto.createHash('sha256').update(rawCode).digest('hex');
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          verificationToken: tokenHash,
+          verificationTokenExpires: expiresAt,
+        },
+      });
+
+      try {
+        await sendPasswordSecurityEmail(user.email, user.name, rawCode);
+      } catch (mailErr) {
+        logger.error({ err: mailErr, userId: user.id }, '[AUTH] Failed to dispatch password reset email');
+      }
+
+      logger.info(
+        {
+          userId: user.id,
+          ...(process.env.NODE_ENV !== 'production' ? { devCode: rawCode } : {}),
+        },
+        '[AUTH] Password reset verification code generated'
+      );
+    }
+
+    res.json({
+      message: 'If an account exists with that email, a verification code has been sent.',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ─── POST /auth/reset-password ────────────────────────────────────────────────
+
+router.post('/reset-password', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { email, code, newPassword } = resetPasswordSchema.parse(req.body);
+    const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+
+    if (!user || !user.verificationToken || !user.verificationTokenExpires) {
+      return next(createError('Invalid or expired verification code.', 400, 'INVALID_CODE'));
+    }
+
+    if (new Date() > user.verificationTokenExpires) {
+      return next(createError('Verification code has expired. Please request a new code.', 400, 'EXPIRED_CODE'));
+    }
+
+    const providedHash = crypto.createHash('sha256').update(code).digest('hex');
+    const isValid = crypto.timingSafeEqual(
+      Buffer.from(providedHash),
+      Buffer.from(user.verificationToken)
+    );
+
+    if (!isValid) {
+      return next(createError('Invalid verification code.', 400, 'INVALID_CODE'));
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash,
+        tokenVersion: { increment: 1 },
+        verificationToken: null,
+        verificationTokenExpires: null,
+      },
+    });
+
+    try {
+      await sendPasswordChangeAlertEmail(updated.email, updated.name);
+    } catch (mailErr) {
+      logger.error({ err: mailErr, userId: updated.id }, '[AUTH] Failed to send password change alert email');
+    }
+
+    res.json({ message: 'Password has been reset successfully. Please sign in.' });
   } catch (err) {
     next(err);
   }
